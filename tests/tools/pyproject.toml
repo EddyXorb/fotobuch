@@ -3,7 +3,6 @@ name = "fotobuch"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
-    "pypdf>=6.21.2",
     "pillow>=13.0.0",
     "typer>=0.29.2",
 ]
