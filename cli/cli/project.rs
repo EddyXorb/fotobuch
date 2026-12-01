@@ -82,6 +82,8 @@ pub fn handle(command: ProjectSubcommand) -> Result<()> {
                 width_mm: width,
                 height_mm: height,
                 bleed_mm: bleed,
+                bleed_inside_mm: None,
+                page_arrangement: Default::default(),
                 with_cover,
                 cover_width_mm: cover_width,
                 cover_height_mm: cover_height,

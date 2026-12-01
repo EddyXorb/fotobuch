@@ -140,6 +140,8 @@ fn parse_config(s: &NewProjectDialogState) -> Option<NewConfig> {
         width_mm,
         height_mm,
         bleed_mm,
+        bleed_inside_mm: None,
+        page_arrangement: Default::default(),
         with_cover: s.with_cover,
         cover_width_mm: None,
         cover_height_mm: None,
