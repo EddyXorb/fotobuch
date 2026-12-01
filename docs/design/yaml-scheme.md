@@ -7,6 +7,8 @@ config:
     page_width_mm: 420.0
     page_height_mm: 297.0
     bleed_mm: 3.0
+    bleed_inside_mm: ~              # optional, default = bleed_mm; Beschnitt an der Bundkante der Innenseiten, nicht bei spread
+    page_arrangement: spread        # optional, default single-first-right; single-first-right (erste Innenseite rechts, Umschlag-Innenseiten unbedruckt) | single-first-left (erste Innenseite links, vordere Umschlag-Innenseite wird mitgedruckt) | spread (jede Seite ist eine Doppelseite, ohne Bundkante)
     # margin_mm, gap_mm, bleed_threshold_mm: defaulted
     cover:                          # optional — fehlt dieser Block, gibt es kein Cover
       active: true                  # false = Cover-Block vorhanden aber deaktiviert
