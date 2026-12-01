@@ -6,8 +6,15 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use tracing::debug;
 
+use crate::models::EdgeBleed;
+
+pub use crate::output::bleed_spec::BleedSpec;
 pub use crate::output::render::{rasterize_page, render_pages_with_world};
 pub use crate::output::typst_world::TypstWorld;
+
+/// PDF points per millimetre (1 pt = 1/72 inch, 1 inch = 25.4 mm).
+pub(crate) const PT_PER_MM: f32 = 72.0 / 25.4;
+
 /// A rasterized page ready for display (e.g. in egui).
 #[derive(Debug)]
 pub struct RenderedPage {
@@ -50,12 +57,12 @@ pub fn compile(template_path: &Path, output_path: &Path) -> Result<()> {
         .with_context(|| format!("Failed to write PDF: {}", output_path.display()))
 }
 
-/// Sets TrimBox and BleedBox in a PDF to mark the printable area vs. bleed zone.
+/// Sets TrimBox and BleedBox on every page of a PDF to mark the printable area vs. bleed zone.
 ///
-/// The PDF page (MediaBox) must already be sized as `TrimSize + 2 × bleed_mm` on each side.
+/// The PDF page (MediaBox) must already be sized as `TrimSize + bleed` per edge (see [`BleedSpec`]).
 /// After this call:
 /// - `BleedBox` = full page (identical to MediaBox)
-/// - `TrimBox`  = page inset by `bleed_mm` on every side
+/// - `TrimBox`  = page inset by the bleed of each edge
 // PDF box hierarchy:
 //
 //  ╔════════════════════════════════════╗← MediaBox (full page, includes bleed, most times same as BleedBox)
@@ -67,21 +74,21 @@ pub fn compile(template_path: &Path, output_path: &Path) -> Result<()> {
 //  ║  ║  │  (Content Area)        │  ║  ║
 //  ║  ║  │                        │  ║  ║
 //  ║  ║  │     Trimbox            │← ║  ║  TrimBox (actual page size to cut)
-//  ║  ║  └────────────────────────┘  ║  ║  Inset from MediaBox by bleed_mm
-//  ║  ║     BleedBox                 ║  ║
+//  ║  ║  └────────────────────────┘  ║  ║  Inset from MediaBox by the bleed of each edge
+//  ║  ║     BleedBox                 ║  ║  (inner pages: bleed_inside_mm on the spine edge)
 //  ║  └──────────────────────────────┘  ║
 //  ║       MediaBox                     ║
 //  └────────────────────────────────────┘
 //
-fn add_pdf_boxes(pdf_bytes: &[u8], bleed_mm: f64) -> Result<Vec<u8>> {
-    const MM_TO_PT: f32 = 72.0 / 25.4;
-    let bleed_pt = bleed_mm as f32 * MM_TO_PT;
+fn add_pdf_boxes(pdf_bytes: &[u8], spec: &BleedSpec) -> Result<Vec<u8>> {
+    let pt = |mm: f64| mm as f32 * PT_PER_MM;
 
     let mut doc = Document::load_mem(pdf_bytes)
         .map_err(|e| anyhow::anyhow!("Failed to parse PDF for box annotations: {e}"))?;
 
+    // `get_pages` is keyed by 1-based page number, so values are in document order.
     let page_ids: Vec<_> = doc.get_pages().values().copied().collect();
-    for page_id in page_ids {
+    for (pdf_page, page_id) in page_ids.into_iter().enumerate() {
         let media_box: Vec<Object> = {
             let page = doc
                 .get_object(page_id)
@@ -104,11 +111,16 @@ fn add_pdf_boxes(pdf_bytes: &[u8], bleed_mm: f64) -> Result<Vec<u8>> {
             .as_float()
             .map_err(|e| anyhow::anyhow!("MediaBox y1 invalid: {e}"))?;
 
+        let edges = spec.edges(pdf_page);
+        let media_width_mm = f64::from(x1 - x0) / f64::from(PT_PER_MM);
+        ensure_template_renders_inside_bleed(spec, pdf_page, &edges, media_width_mm)?;
+
+        // PDF y axis points up: bottom edge is y0, top edge is y1.
         let trim_box = vec![
-            Object::Real(x0 + bleed_pt),
-            Object::Real(y0 + bleed_pt),
-            Object::Real(x1 - bleed_pt),
-            Object::Real(y1 - bleed_pt),
+            Object::Real(x0 + pt(edges.left)),
+            Object::Real(y0 + pt(edges.bottom)),
+            Object::Real(x1 - pt(edges.right)),
+            Object::Real(y1 - pt(edges.top)),
         ];
         let bleed_box = vec![
             Object::Real(x0),
@@ -131,25 +143,49 @@ fn add_pdf_boxes(pdf_bytes: &[u8], bleed_mm: f64) -> Result<Vec<u8>> {
         .map_err(|e| anyhow::anyhow!("Failed to write PDF with boxes: {e}"))?;
 
     debug!(
-        "Added TrimBox and BleedBox with bleed of {:.1} mm ({:.2} pt)",
-        bleed_mm, bleed_pt
+        "Added TrimBox and BleedBox with bleed {:.1} mm, inside bleed {:?} mm",
+        spec.book().bleed_mm,
+        spec.book().bleed_inside_mm
     );
 
     Ok(output)
 }
 
+/// Fails when a page with an asymmetric bleed is not as wide as its edges
+/// require: the project template predates `bleed_inside_mm` and still renders
+/// the outside bleed on the spine edge, so the TrimBox would be misplaced.
+fn ensure_template_renders_inside_bleed(
+    spec: &BleedSpec,
+    pdf_page: usize,
+    edges: &EdgeBleed,
+    media_width_mm: f64,
+) -> Result<()> {
+    const WIDTH_TOLERANCE_MM: f64 = 0.5;
+    if edges.is_symmetric() {
+        return Ok(());
+    }
+    let expected_mm = spec.book().page_width_mm + edges.left + edges.right;
+    anyhow::ensure!(
+        (media_width_mm - expected_mm).abs() < WIDTH_TOLERANCE_MM,
+        "PDF page {pdf_page} is {media_width_mm:.1} mm wide, expected {expected_mm:.1} mm \
+         for bleed_inside_mm = {:?}. The project template does not render \
+         bleed_inside_mm; update the .typ template from the current fotobuch version.",
+        spec.book().bleed_inside_mm
+    );
+    Ok(())
+}
+
 /// Compiles the preview PDF with bleed and sets TrimBox/BleedBox in the output PDF.
 /// Template: `{project_root}/{name}.typ` → Output: `{project_root}/{name}.pdf`
-pub fn compile_preview(project_root: &Path, project_name: &str, bleed_mm: f64) -> Result<PathBuf> {
+pub fn compile_preview(
+    project_root: &Path,
+    project_name: &str,
+    bleed: &BleedSpec,
+) -> Result<PathBuf> {
     let template = project_root.join(format!("{project_name}.typ"));
     let output = project_root.join(format!("{project_name}.pdf"));
 
-    let pdf_bytes = compile_to_pdf_bytes(&template)?;
-    let pdf_bytes = if bleed_mm > 0.0 {
-        add_pdf_boxes(&pdf_bytes, bleed_mm)?
-    } else {
-        pdf_bytes
-    };
+    let pdf_bytes = add_pdf_boxes(&compile_to_pdf_bytes(&template)?, bleed)?;
     fs::write(&output, pdf_bytes)
         .with_context(|| format!("Failed to write PDF: {}", output.display()))?;
     Ok(output)
@@ -159,20 +195,18 @@ pub fn compile_preview(project_root: &Path, project_name: &str, bleed_mm: f64) -
 ///
 /// Generates `final.typ` from `{name}.typ` with `is_final = true`.
 /// Template: `{project_root}/final.typ` → Output: `{project_root}/{name}_final.pdf`
-pub fn compile_final(project_root: &Path, project_name: &str, bleed_mm: f64) -> Result<PathBuf> {
+pub fn compile_final(
+    project_root: &Path,
+    project_name: &str,
+    bleed: &BleedSpec,
+) -> Result<PathBuf> {
     let source_template = project_root.join(format!("{project_name}.typ"));
     let final_template = project_root.join("final.typ");
     let output = project_root.join(format!("{}_final.pdf", project_name));
 
     generate_final_template(&source_template, &final_template)?;
 
-    let pdf_bytes = compile_to_pdf_bytes(&final_template)?;
-
-    let pdf_bytes = if bleed_mm > 0.0 {
-        add_pdf_boxes(&pdf_bytes, bleed_mm)?
-    } else {
-        pdf_bytes
-    };
+    let pdf_bytes = add_pdf_boxes(&compile_to_pdf_bytes(&final_template)?, bleed)?;
 
     fs::write(&output, pdf_bytes)
         .with_context(|| format!("Failed to write PDF: {}", output.display()))?;
@@ -193,9 +227,54 @@ fn generate_final_template(source: &Path, target: &Path) -> Result<()> {
     Ok(())
 }
 
+/// PDF box helpers shared by tests that inspect the generated PDF.
+#[cfg(test)]
+pub(crate) mod test_support {
+    use super::PT_PER_MM;
+    use lopdf::{Document, ObjectId};
+
+    /// A PDF page box (`MediaBox`, `TrimBox`, `BleedBox`) in mm.
+    ///
+    /// PDF stores a box as `[x0, y0, x1, y1]`: `(x0, y0)` is the lower-left
+    /// and `(x1, y1)` the upper-right corner. The PDF y axis points up, so
+    /// `y0` is the bottom and `y1` the top edge.
+    #[derive(Debug, Clone, Copy)]
+    pub(crate) struct PdfBoxMm {
+        pub left: f32,
+        pub bottom: f32,
+        pub right: f32,
+        pub top: f32,
+    }
+
+    impl PdfBoxMm {
+        pub(crate) fn width(&self) -> f32 {
+            self.right - self.left
+        }
+
+        pub(crate) fn height(&self) -> f32 {
+            self.top - self.bottom
+        }
+    }
+
+    /// Reads the box `key` (e.g. `b"TrimBox"`) of a page and converts it to mm.
+    pub(crate) fn pdf_box_mm(doc: &Document, page_id: ObjectId, key: &[u8]) -> PdfBoxMm {
+        let page = doc.get_object(page_id).unwrap().as_dict().unwrap();
+        let arr = page.get(key).unwrap().as_array().unwrap();
+        let mm = |i: usize| arr[i].as_float().unwrap() / PT_PER_MM;
+        PdfBoxMm {
+            left: mm(0),
+            bottom: mm(1),
+            right: mm(2),
+            top: mm(3),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use super::test_support::pdf_box_mm;
     use super::*;
+    use crate::models::{BookConfig, PageArrangement};
     use tempfile::TempDir;
 
     #[test]
@@ -244,7 +323,7 @@ mod tests {
 
         fs::write(&template, "= My Book\n\nPreview content.").unwrap();
 
-        let result = compile_preview(temp.path(), "mybook", 0.0);
+        let result = compile_preview(temp.path(), "mybook", &BleedSpec::uniform_for_test(0.0));
 
         assert!(result.is_ok());
         let pdf_path = result.unwrap();
@@ -263,7 +342,7 @@ mod tests {
         )
         .unwrap();
 
-        let result = compile_final(temp.path(), "mybook", 0.0);
+        let result = compile_final(temp.path(), "mybook", &BleedSpec::uniform_for_test(0.0));
 
         assert!(result.is_ok(), "compile_final failed: {:?}", result.err());
         let pdf_path = result.unwrap();
@@ -277,6 +356,141 @@ mod tests {
         assert!(!content.contains("#let is_final = false"));
     }
 
+    /// Box `key` of a page in mm as `[left, bottom, right, top]` (see [`test_support::PdfBoxMm`]).
+    fn boxes_mm(doc: &Document, page_id: lopdf::ObjectId, key: &[u8]) -> [f32; 4] {
+        let b = pdf_box_mm(doc, page_id, key);
+        [b.left, b.bottom, b.right, b.top]
+    }
+
+    fn assert_box_mm(actual: [f32; 4], expected: [f32; 4]) {
+        for (a, e) in actual.iter().zip(expected) {
+            assert!((a - e).abs() < 0.01, "box {actual:?} != {expected:?}");
+        }
+    }
+
+    /// Compiles `pages` pages of the given size (mm) and adds boxes.
+    fn facing_pdf(sizes_mm: &[(f64, f64)], spec: &BleedSpec) -> Document {
+        let temp = TempDir::new().unwrap();
+        let template = temp.path().join("facing.typ");
+        let src: String = sizes_mm
+            .iter()
+            .map(|(w, h)| format!("#page(width: {w}mm, height: {h}mm)[x]\n"))
+            .collect();
+        fs::write(&template, src).unwrap();
+        let pdf_bytes = compile_to_pdf_bytes(&template).unwrap();
+        Document::load_mem(&add_pdf_boxes(&pdf_bytes, spec).unwrap()).unwrap()
+    }
+
+    fn cewe_book(has_cover: bool) -> BookConfig {
+        let mut book = BookConfig {
+            page_width_mm: 290.0,
+            page_height_mm: 290.0,
+            bleed_mm: 3.0,
+            bleed_inside_mm: Some(0.0),
+            ..BookConfig::default()
+        };
+        book.cover.active = has_cover;
+        book.cover.bleed_mm = 3.0;
+        book
+    }
+
+    fn cewe_spec(has_cover: bool) -> BleedSpec {
+        BleedSpec::from_book(&cewe_book(has_cover))
+    }
+
+    #[test]
+    fn inside_bleed_boxes_pages_1_2_3_without_cover() {
+        let doc = facing_pdf(&[(293.0, 296.0); 3], &cewe_spec(false));
+        let ids: Vec<_> = doc.get_pages().values().copied().collect();
+        // Page 1 (right-hand): spine left → no bleed on the left.
+        // Page 2 (left-hand): spine right → no bleed on the right.
+        let expected_trim = [
+            [0.0, 3.0, 290.0, 293.0],
+            [3.0, 3.0, 293.0, 293.0],
+            [0.0, 3.0, 290.0, 293.0],
+        ];
+        for (id, trim) in ids.iter().zip(expected_trim) {
+            assert_box_mm(boxes_mm(&doc, *id, b"MediaBox"), [0.0, 0.0, 293.0, 296.0]);
+            assert_box_mm(boxes_mm(&doc, *id, b"BleedBox"), [0.0, 0.0, 293.0, 296.0]);
+            assert_box_mm(boxes_mm(&doc, *id, b"TrimBox"), trim);
+        }
+    }
+
+    #[test]
+    fn inside_bleed_boxes_first_page_left() {
+        let spec = BleedSpec::from_book(&BookConfig {
+            page_arrangement: PageArrangement::SingleFirstLeft,
+            ..cewe_book(false)
+        });
+        let doc = facing_pdf(&[(293.0, 296.0); 3], &spec);
+        let ids: Vec<_> = doc.get_pages().values().copied().collect();
+        // Page 1 (left-hand): spine right. Page 2 (right-hand): spine left.
+        let expected_trim = [
+            [3.0, 3.0, 293.0, 293.0],
+            [0.0, 3.0, 290.0, 293.0],
+            [3.0, 3.0, 293.0, 293.0],
+        ];
+        for (id, trim) in ids.iter().zip(expected_trim) {
+            assert_box_mm(boxes_mm(&doc, *id, b"TrimBox"), trim);
+        }
+    }
+
+    #[test]
+    fn inside_bleed_boxes_with_cover_keep_cover_uniform() {
+        let doc = facing_pdf(
+            &[
+                (500.0, 306.0),
+                (293.0, 296.0),
+                (293.0, 296.0),
+                (293.0, 296.0),
+            ],
+            &cewe_spec(true),
+        );
+        let ids: Vec<_> = doc.get_pages().values().copied().collect();
+        assert_box_mm(boxes_mm(&doc, ids[0], b"TrimBox"), [3.0, 3.0, 497.0, 303.0]);
+        assert_box_mm(boxes_mm(&doc, ids[1], b"TrimBox"), [0.0, 3.0, 290.0, 293.0]);
+        assert_box_mm(boxes_mm(&doc, ids[2], b"TrimBox"), [3.0, 3.0, 293.0, 293.0]);
+        assert_box_mm(boxes_mm(&doc, ids[3], b"TrimBox"), [0.0, 3.0, 290.0, 293.0]);
+    }
+
+    #[test]
+    fn spread_keeps_boxes_symmetric_despite_bleed_inside() {
+        let book = BookConfig {
+            page_width_mm: 290.0,
+            page_height_mm: 290.0,
+            bleed_mm: 3.0,
+            bleed_inside_mm: Some(0.0),
+            page_arrangement: PageArrangement::Spread,
+            ..BookConfig::default()
+        };
+        let doc = facing_pdf(&[(296.0, 296.0); 2], &BleedSpec::from_book(&book));
+        for id in doc.get_pages().values() {
+            assert_box_mm(boxes_mm(&doc, *id, b"TrimBox"), [3.0, 3.0, 293.0, 293.0]);
+        }
+    }
+
+    #[test]
+    fn inside_bleed_rejects_template_without_inside_bleed() {
+        let temp = TempDir::new().unwrap();
+        let template = temp.path().join("old.typ");
+        fs::write(&template, "#set page(width: 296mm, height: 296mm)\nx").unwrap();
+        let pdf_bytes = compile_to_pdf_bytes(&template).unwrap();
+        let err = add_pdf_boxes(&pdf_bytes, &cewe_spec(false)).unwrap_err();
+        assert!(err.to_string().contains("bleed_inside_mm"));
+    }
+
+    #[test]
+    fn inside_bleed_guard_checks_width_of_asymmetric_pages_only() {
+        let spec = cewe_spec(false);
+        let spine_left = spec.edges(0);
+        assert!(ensure_template_renders_inside_bleed(&spec, 0, &spine_left, 293.0).is_ok());
+        let err = ensure_template_renders_inside_bleed(&spec, 0, &spine_left, 296.0).unwrap_err();
+        assert!(err.to_string().contains("bleed_inside_mm"));
+
+        let symmetric = EdgeBleed::uniform(3.0);
+        assert!(ensure_template_renders_inside_bleed(&spec, 0, &symmetric, 296.0).is_ok());
+    }
+
     #[test]
     fn test_add_pdf_boxes_sets_trim_and_bleed_box() {
         let temp = TempDir::new().unwrap();
@@ -285,7 +499,7 @@ mod tests {
         let pdf_bytes = compile_to_pdf_bytes(&template).unwrap();
 
         let bleed_mm = 3.0_f64;
-        let result = add_pdf_boxes(&pdf_bytes, bleed_mm);
+        let result = add_pdf_boxes(&pdf_bytes, &BleedSpec::uniform_for_test(bleed_mm));
         assert!(result.is_ok(), "add_pdf_boxes failed: {:?}", result.err());
         let annotated = result.unwrap();
 
@@ -307,7 +521,7 @@ mod tests {
         assert_eq!(bleed_box[2].as_float().unwrap(), mx1);
         assert_eq!(bleed_box[3].as_float().unwrap(), my1);
 
-        let bleed_pt = bleed_mm as f32 * (72.0 / 25.4);
+        let bleed_pt = bleed_mm as f32 * PT_PER_MM;
         let trim_box = page.get(b"TrimBox").unwrap().as_array().unwrap();
         let tx0 = trim_box[0].as_float().unwrap();
         let ty0 = trim_box[1].as_float().unwrap();

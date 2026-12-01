@@ -40,7 +40,6 @@ impl PhotoPlacement {
     }
 
     /// Moves the photo by the given offsets.
-    #[allow(dead_code)]
     pub fn shift(&self, dx: f64, dy: f64) -> Self {
         Self {
             photo_idx: self.photo_idx,

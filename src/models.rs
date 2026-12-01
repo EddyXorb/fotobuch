@@ -1,13 +1,14 @@
 //! Domain models for the photobook layout solver.
 //!
 //! This module contains all data structures used throughout the application:
-//! - **Configuration**: Canvas, FitnessWeights, PageLayoutSolverConfig, IslandConfig
+//! - **Configuration**: Canvas, FitnessWeights, PageArrangement, PageLayoutSolverConfig, IslandConfig
 //! - **Photos**: Photo, PhotoInfo, ScannedPhoto, PhotoGroup
 //! - **Layout**: PhotoPlacement, SolverPageLayout, BookLayout
 //! - **Request**: SolverRequest
 mod config;
 mod cover;
 mod layout;
+mod page_position;
 mod photos;
 mod state;
 mod state_io;
@@ -19,11 +20,12 @@ pub fn aspect_ratio(width: f64, height: f64) -> f64 {
 
 pub use config::{
     AppendixConfig, BookConfig, BookLayoutSolverConfig, CanvasConfig, CoverConfig, CoverMode,
-    FitnessWeights, PageLayoutSolverConfig, PreviewConfig, ProjectConfig, SpineConfig,
-    ValidationError, validate_book_layout_solver_config,
+    FitnessWeights, PageArrangement, PageLayoutSolverConfig, PreviewConfig, ProjectConfig,
+    SpineConfig, ValidationError, validate_book_layout_solver_config,
 };
 pub use cover::CoverGeometry;
 pub use layout::{LayoutPage, PageMode, Slot};
+pub use page_position::{EdgeBleed, PagePosition};
 pub use photos::{PhotoFile, PhotoGroup, build_photo_index, collect_photos_as_groups};
 pub use state::ProjectState;
 pub use state_io::{read_state_yaml, write_state_yaml};

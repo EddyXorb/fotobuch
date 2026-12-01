@@ -3,6 +3,7 @@
 use anyhow::Result;
 use clap::{ArgGroup, CommandFactory, Parser, Subcommand};
 use clap_complete::Shell;
+use fotobuch::models::PageArrangement;
 use std::path::PathBuf;
 
 // Handler modules for each command
@@ -198,6 +199,12 @@ pub enum Commands {
         /// Bleed margin in millimeters
         #[arg(long, default_value = "3")]
         bleed: f64,
+        /// Bleed on the inside (spine) edge of inner pages in millimeters (default: --bleed)
+        #[arg(long)]
+        bleed_inside: Option<f64>,
+        /// Arrangement of the inner pages: single-first-right, single-first-left or spread
+        #[arg(long, value_name = "ARRANGEMENT", default_value_t = PageArrangement::SingleFirstRight)]
+        page_arrangement: PageArrangement,
         /// Parent directory where project will be created (default: current directory)
         #[arg(long)]
         parent_dir: Option<PathBuf>,
@@ -407,6 +414,12 @@ pub enum ProjectCommands {
         /// Bleed margin in millimeters
         #[arg(long, default_value = "3")]
         bleed: f64,
+        /// Bleed on the inside (spine) edge of inner pages in millimeters (default: --bleed)
+        #[arg(long)]
+        bleed_inside: Option<f64>,
+        /// Arrangement of the inner pages: single-first-right, single-first-left or spread
+        #[arg(long, value_name = "ARRANGEMENT", default_value_t = PageArrangement::SingleFirstRight)]
+        page_arrangement: PageArrangement,
 
         /// Parent directory where project will be created (default: current directory)
         #[arg(long)]
@@ -513,6 +526,8 @@ impl Execute for Commands {
                 width,
                 height,
                 bleed,
+                bleed_inside,
+                page_arrangement,
                 parent_dir,
                 quiet,
                 with_cover,
@@ -526,6 +541,8 @@ impl Execute for Commands {
                 width: *width,
                 height: *height,
                 bleed: *bleed,
+                bleed_inside: *bleed_inside,
+                page_arrangement: *page_arrangement,
                 parent_dir: parent_dir.clone(),
                 quiet: *quiet,
                 with_cover: *with_cover,
@@ -591,6 +608,8 @@ impl Execute for ProjectCommands {
                 width,
                 height,
                 bleed,
+                bleed_inside,
+                page_arrangement,
                 parent_dir,
                 quiet,
                 with_cover,
@@ -604,6 +623,8 @@ impl Execute for ProjectCommands {
                 width: *width,
                 height: *height,
                 bleed: *bleed,
+                bleed_inside: *bleed_inside,
+                page_arrangement: *page_arrangement,
                 parent_dir: parent_dir.clone(),
                 quiet: *quiet,
                 with_cover: *with_cover,
