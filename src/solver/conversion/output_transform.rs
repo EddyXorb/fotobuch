@@ -75,8 +75,9 @@ fn calc_needed_scaling_around_center_for_bleed(
     bleed_scale_factor
 }
 
-/// Zooms the layout in around the center to respect print bleed requirements.
-pub(crate) fn zoom_to_respect_bleed(
+/// Applies bleed scaling: scales the layout around the canvas center so photo
+/// edges near the trim line reach the bleed line.
+pub(crate) fn apply_bleed_scaling(
     layout: &SolverPageLayout,
     book_config: &impl CanvasConfig,
 ) -> SolverPageLayout {
@@ -202,7 +203,7 @@ mod tests {
     }
 
     #[test]
-    fn test_zoom_to_respect_bleed_cascading_scaling() {
+    fn test_apply_bleed_scaling_cascading() {
         let canvas = Canvas::new(100.0, 100.0, 0.0);
         let placements = vec![PhotoPlacement::new(0, 5.0, 4.0, 92.0, 94.0)];
         let layout = SolverPageLayout::new(placements.clone(), canvas);
@@ -214,11 +215,11 @@ mod tests {
             ..Default::default()
         };
 
-        let zoomed_layout = zoom_to_respect_bleed(&layout, &book_config);
+        let scaled_layout = apply_bleed_scaling(&layout, &book_config);
         let exp_scale_factor = 52.0 / 45.0;
         let (center_x, center_y) = canvas.center();
 
-        let p = &zoomed_layout.placements[0];
+        let p = &scaled_layout.placements[0];
 
         let expected_x = center_x + (placements[0].x - center_x) * exp_scale_factor;
         let expected_y = center_y + (placements[0].y - center_y) * exp_scale_factor;
@@ -232,7 +233,7 @@ mod tests {
     }
 
     #[test]
-    fn test_zoom_uses_larger_inside_bleed_on_every_edge() {
+    fn test_bleed_scaling_uses_larger_inside_bleed_on_every_edge() {
         let canvas = Canvas::new(200.0, 100.0, 0.0);
         let layout =
             SolverPageLayout::new(vec![PhotoPlacement::new(0, 2.0, 20.0, 196.0, 60.0)], canvas);
@@ -244,7 +245,7 @@ mod tests {
             ..Default::default()
         };
 
-        let [left, _, right, _] = zoom_to_respect_bleed(&layout, &book_config).bounding_box();
+        let [left, _, right, _] = apply_bleed_scaling(&layout, &book_config).bounding_box();
         assert_relative_eq!(left, -5.0, epsilon = 1e-6);
         assert_relative_eq!(right, 205.0, epsilon = 1e-6);
     }

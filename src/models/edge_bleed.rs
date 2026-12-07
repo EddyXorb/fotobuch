@@ -45,8 +45,8 @@ impl EdgeBleed {
         }
     }
 
-    /// Largest bleed of any inner page edge. Inner pages are zoomed into it
-    /// whatever their side, so moving a page keeps its layout.
+    /// Largest bleed of any inner page edge: the target of bleed scaling for
+    /// every inner page, whatever its side, so moving a page keeps its layout.
     pub fn max_inner_mm(book: &BookConfig) -> f64 {
         let e = Self::for_page(book, usize::from(book.cover.active));
         e.left.max(e.right).max(e.top).max(e.bottom)
