@@ -72,9 +72,7 @@ mod tests {
     fn render_facing(has_cover: bool, page_arrangement: crate::models::PageArrangement) {
         use crate::models::{LayoutPage, PagePosition, ProjectState, write_state_yaml};
         use crate::output::typst::test_support::pdf_box_mm;
-        use crate::output::typst::{
-            BleedSpec, TypstWorld, compile_preview, render_pages_with_world,
-        };
+        use crate::output::typst::{TypstWorld, compile_preview, render_pages_with_world};
         use lopdf::Document;
 
         let temp = tempfile::TempDir::new().unwrap();
@@ -99,8 +97,7 @@ mod tests {
         )
         .unwrap();
 
-        let spec = BleedSpec::from_book(&state.config.book);
-        let pdf = compile_preview(temp.path(), "book", &spec).unwrap();
+        let pdf = compile_preview(temp.path(), "book", &state.config.book).unwrap();
         let doc = Document::load(&pdf).unwrap();
         let first_inner = usize::from(has_cover);
         let ids: Vec<_> = doc.get_pages().values().copied().collect();
@@ -172,8 +169,8 @@ mod tests {
     #[test]
     fn template_renders_symmetric_bleed_without_bleed_inside_key() {
         use crate::models::{LayoutPage, ProjectState, write_state_yaml};
+        use crate::output::typst::compile_preview;
         use crate::output::typst::test_support::pdf_box_mm;
-        use crate::output::typst::{BleedSpec, compile_preview};
         use lopdf::Document;
 
         let temp = tempfile::TempDir::new().unwrap();
@@ -208,8 +205,7 @@ mod tests {
         )
         .unwrap();
 
-        let spec = BleedSpec::from_book(&state.config.book);
-        let pdf = compile_preview(temp.path(), "book", &spec).unwrap();
+        let pdf = compile_preview(temp.path(), "book", &state.config.book).unwrap();
         let doc = Document::load(&pdf).unwrap();
         for id in doc.get_pages().values() {
             let media = pdf_box_mm(&doc, *id, b"MediaBox");

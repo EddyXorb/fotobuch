@@ -6,9 +6,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use tracing::debug;
 
-use crate::models::EdgeBleed;
+use crate::models::{BookConfig, EdgeBleed};
 
-pub use crate::output::bleed_spec::BleedSpec;
 pub use crate::output::render::{rasterize_page, render_pages_with_world};
 pub use crate::output::typst_world::TypstWorld;
 
@@ -59,7 +58,7 @@ pub fn compile(template_path: &Path, output_path: &Path) -> Result<()> {
 
 /// Sets TrimBox and BleedBox on every page of a PDF to mark the printable area vs. bleed zone.
 ///
-/// The PDF page (MediaBox) must already be sized as `TrimSize + bleed` per edge (see [`BleedSpec`]).
+/// The PDF page (MediaBox) must already be sized as `TrimSize + bleed` per edge (see [`EdgeBleed::for_page`]).
 /// After this call:
 /// - `BleedBox` = full page (identical to MediaBox)
 /// - `TrimBox`  = page inset by the bleed of each edge
@@ -80,7 +79,7 @@ pub fn compile(template_path: &Path, output_path: &Path) -> Result<()> {
 //  ║       MediaBox                     ║
 //  └────────────────────────────────────┘
 //
-fn add_pdf_boxes(pdf_bytes: &[u8], spec: &BleedSpec) -> Result<Vec<u8>> {
+fn add_pdf_boxes(pdf_bytes: &[u8], book: &BookConfig) -> Result<Vec<u8>> {
     let pt = |mm: f64| mm as f32 * PT_PER_MM;
 
     let mut doc = Document::load_mem(pdf_bytes)
@@ -111,9 +110,10 @@ fn add_pdf_boxes(pdf_bytes: &[u8], spec: &BleedSpec) -> Result<Vec<u8>> {
             .as_float()
             .map_err(|e| anyhow::anyhow!("MediaBox y1 invalid: {e}"))?;
 
-        let edges = spec.edges(pdf_page);
+        // Pages after the layout (e.g. the appendix) continue the left/right alternation.
+        let edges = EdgeBleed::for_page(book, pdf_page);
         let media_width_mm = f64::from(x1 - x0) / f64::from(PT_PER_MM);
-        ensure_template_renders_inside_bleed(spec, pdf_page, &edges, media_width_mm)?;
+        ensure_template_renders_inside_bleed(book, pdf_page, &edges, media_width_mm)?;
 
         // PDF y axis points up: bottom edge is y0, top edge is y1.
         let trim_box = vec![
@@ -144,8 +144,7 @@ fn add_pdf_boxes(pdf_bytes: &[u8], spec: &BleedSpec) -> Result<Vec<u8>> {
 
     debug!(
         "Added TrimBox and BleedBox with bleed {:.1} mm, inside bleed {:?} mm",
-        spec.book().bleed_mm,
-        spec.book().bleed_inside_mm
+        book.bleed_mm, book.bleed_inside_mm
     );
 
     Ok(output)
@@ -155,7 +154,7 @@ fn add_pdf_boxes(pdf_bytes: &[u8], spec: &BleedSpec) -> Result<Vec<u8>> {
 /// require: the project template predates `bleed_inside_mm` and still renders
 /// the outside bleed on the spine edge, so the TrimBox would be misplaced.
 fn ensure_template_renders_inside_bleed(
-    spec: &BleedSpec,
+    book: &BookConfig,
     pdf_page: usize,
     edges: &EdgeBleed,
     media_width_mm: f64,
@@ -164,13 +163,13 @@ fn ensure_template_renders_inside_bleed(
     if edges.is_symmetric() {
         return Ok(());
     }
-    let expected_mm = spec.book().page_width_mm + edges.left + edges.right;
+    let expected_mm = book.page_width_mm + edges.left + edges.right;
     anyhow::ensure!(
         (media_width_mm - expected_mm).abs() < WIDTH_TOLERANCE_MM,
         "PDF page {pdf_page} is {media_width_mm:.1} mm wide, expected {expected_mm:.1} mm \
          for bleed_inside_mm = {:?}. The project template does not render \
          bleed_inside_mm; update the .typ template from the current fotobuch version.",
-        spec.book().bleed_inside_mm
+        book.bleed_inside_mm
     );
     Ok(())
 }
@@ -180,12 +179,12 @@ fn ensure_template_renders_inside_bleed(
 pub fn compile_preview(
     project_root: &Path,
     project_name: &str,
-    bleed: &BleedSpec,
+    book: &BookConfig,
 ) -> Result<PathBuf> {
     let template = project_root.join(format!("{project_name}.typ"));
     let output = project_root.join(format!("{project_name}.pdf"));
 
-    let pdf_bytes = add_pdf_boxes(&compile_to_pdf_bytes(&template)?, bleed)?;
+    let pdf_bytes = add_pdf_boxes(&compile_to_pdf_bytes(&template)?, book)?;
     fs::write(&output, pdf_bytes)
         .with_context(|| format!("Failed to write PDF: {}", output.display()))?;
     Ok(output)
@@ -198,7 +197,7 @@ pub fn compile_preview(
 pub fn compile_final(
     project_root: &Path,
     project_name: &str,
-    bleed: &BleedSpec,
+    book: &BookConfig,
 ) -> Result<PathBuf> {
     let source_template = project_root.join(format!("{project_name}.typ"));
     let final_template = project_root.join("final.typ");
@@ -206,7 +205,7 @@ pub fn compile_final(
 
     generate_final_template(&source_template, &final_template)?;
 
-    let pdf_bytes = add_pdf_boxes(&compile_to_pdf_bytes(&final_template)?, bleed)?;
+    let pdf_bytes = add_pdf_boxes(&compile_to_pdf_bytes(&final_template)?, book)?;
 
     fs::write(&output, pdf_bytes)
         .with_context(|| format!("Failed to write PDF: {}", output.display()))?;
@@ -323,7 +322,7 @@ mod tests {
 
         fs::write(&template, "= My Book\n\nPreview content.").unwrap();
 
-        let result = compile_preview(temp.path(), "mybook", &BleedSpec::uniform_for_test(0.0));
+        let result = compile_preview(temp.path(), "mybook", &uniform_book(0.0));
 
         assert!(result.is_ok());
         let pdf_path = result.unwrap();
@@ -342,7 +341,7 @@ mod tests {
         )
         .unwrap();
 
-        let result = compile_final(temp.path(), "mybook", &BleedSpec::uniform_for_test(0.0));
+        let result = compile_final(temp.path(), "mybook", &uniform_book(0.0));
 
         assert!(result.is_ok(), "compile_final failed: {:?}", result.err());
         let pdf_path = result.unwrap();
@@ -369,7 +368,7 @@ mod tests {
     }
 
     /// Compiles `pages` pages of the given size (mm) and adds boxes.
-    fn facing_pdf(sizes_mm: &[(f64, f64)], spec: &BleedSpec) -> Document {
+    fn facing_pdf(sizes_mm: &[(f64, f64)], book: &BookConfig) -> Document {
         let temp = TempDir::new().unwrap();
         let template = temp.path().join("facing.typ");
         let src: String = sizes_mm
@@ -378,7 +377,14 @@ mod tests {
             .collect();
         fs::write(&template, src).unwrap();
         let pdf_bytes = compile_to_pdf_bytes(&template).unwrap();
-        Document::load_mem(&add_pdf_boxes(&pdf_bytes, spec).unwrap()).unwrap()
+        Document::load_mem(&add_pdf_boxes(&pdf_bytes, book).unwrap()).unwrap()
+    }
+
+    fn uniform_book(bleed_mm: f64) -> BookConfig {
+        BookConfig {
+            bleed_mm,
+            ..BookConfig::default()
+        }
     }
 
     fn cewe_book(has_cover: bool) -> BookConfig {
@@ -394,13 +400,9 @@ mod tests {
         book
     }
 
-    fn cewe_spec(has_cover: bool) -> BleedSpec {
-        BleedSpec::from_book(&cewe_book(has_cover))
-    }
-
     #[test]
     fn inside_bleed_boxes_pages_1_2_3_without_cover() {
-        let doc = facing_pdf(&[(293.0, 296.0); 3], &cewe_spec(false));
+        let doc = facing_pdf(&[(293.0, 296.0); 3], &cewe_book(false));
         let ids: Vec<_> = doc.get_pages().values().copied().collect();
         // Page 1 (right-hand): spine left → no bleed on the left.
         // Page 2 (left-hand): spine right → no bleed on the right.
@@ -418,11 +420,11 @@ mod tests {
 
     #[test]
     fn inside_bleed_boxes_first_page_left() {
-        let spec = BleedSpec::from_book(&BookConfig {
+        let book = BookConfig {
             page_arrangement: PageArrangement::SingleFirstLeft,
             ..cewe_book(false)
-        });
-        let doc = facing_pdf(&[(293.0, 296.0); 3], &spec);
+        };
+        let doc = facing_pdf(&[(293.0, 296.0); 3], &book);
         let ids: Vec<_> = doc.get_pages().values().copied().collect();
         // Page 1 (left-hand): spine right. Page 2 (right-hand): spine left.
         let expected_trim = [
@@ -444,7 +446,7 @@ mod tests {
                 (293.0, 296.0),
                 (293.0, 296.0),
             ],
-            &cewe_spec(true),
+            &cewe_book(true),
         );
         let ids: Vec<_> = doc.get_pages().values().copied().collect();
         assert_box_mm(boxes_mm(&doc, ids[0], b"TrimBox"), [3.0, 3.0, 497.0, 303.0]);
@@ -463,7 +465,7 @@ mod tests {
             page_arrangement: PageArrangement::Spread,
             ..BookConfig::default()
         };
-        let doc = facing_pdf(&[(296.0, 296.0); 2], &BleedSpec::from_book(&book));
+        let doc = facing_pdf(&[(296.0, 296.0); 2], &book);
         for id in doc.get_pages().values() {
             assert_box_mm(boxes_mm(&doc, *id, b"TrimBox"), [3.0, 3.0, 293.0, 293.0]);
         }
@@ -475,20 +477,20 @@ mod tests {
         let template = temp.path().join("old.typ");
         fs::write(&template, "#set page(width: 296mm, height: 296mm)\nx").unwrap();
         let pdf_bytes = compile_to_pdf_bytes(&template).unwrap();
-        let err = add_pdf_boxes(&pdf_bytes, &cewe_spec(false)).unwrap_err();
+        let err = add_pdf_boxes(&pdf_bytes, &cewe_book(false)).unwrap_err();
         assert!(err.to_string().contains("bleed_inside_mm"));
     }
 
     #[test]
     fn inside_bleed_guard_checks_width_of_asymmetric_pages_only() {
-        let spec = cewe_spec(false);
-        let spine_left = spec.edges(0);
-        assert!(ensure_template_renders_inside_bleed(&spec, 0, &spine_left, 293.0).is_ok());
-        let err = ensure_template_renders_inside_bleed(&spec, 0, &spine_left, 296.0).unwrap_err();
+        let book = cewe_book(false);
+        let spine_left = EdgeBleed::for_page(&book, 0);
+        assert!(ensure_template_renders_inside_bleed(&book, 0, &spine_left, 293.0).is_ok());
+        let err = ensure_template_renders_inside_bleed(&book, 0, &spine_left, 296.0).unwrap_err();
         assert!(err.to_string().contains("bleed_inside_mm"));
 
         let symmetric = EdgeBleed::uniform(3.0);
-        assert!(ensure_template_renders_inside_bleed(&spec, 0, &symmetric, 296.0).is_ok());
+        assert!(ensure_template_renders_inside_bleed(&book, 0, &symmetric, 296.0).is_ok());
     }
 
     #[test]
@@ -499,7 +501,7 @@ mod tests {
         let pdf_bytes = compile_to_pdf_bytes(&template).unwrap();
 
         let bleed_mm = 3.0_f64;
-        let result = add_pdf_boxes(&pdf_bytes, &BleedSpec::uniform_for_test(bleed_mm));
+        let result = add_pdf_boxes(&pdf_bytes, &uniform_book(bleed_mm));
         assert!(result.is_ok(), "add_pdf_boxes failed: {:?}", result.err());
         let annotated = result.unwrap();
 
