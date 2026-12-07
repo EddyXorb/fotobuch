@@ -1,8 +1,5 @@
-use crate::models::{
-    CoverConfig, CoverGeometry, EdgeBleed, LayoutPage, PageMode, PhotoFile, PhotoGroup,
-};
+use crate::models::{CoverConfig, CoverGeometry, LayoutPage, PageMode, PhotoFile, PhotoGroup};
 use crate::run_solver;
-use crate::solver::conversion::zoom_page_to_bleed;
 use crate::solver::cover_solver::{compute_cover_slots, warn_slot_count_mismatch};
 use crate::solver::{Request, RequestType};
 use crate::state_manager::{ReadOnlyState, WriteLayoutState};
@@ -46,7 +43,6 @@ pub(super) fn update_cover_page(
 
 fn update_cover_free(wls: &mut WriteLayoutState<'_>, files: Vec<PhotoFile>) -> Result<()> {
     let cover = wls.config().book.cover.clone();
-    let cover_bleed = EdgeBleed::for_page(&wls.config().book, 0);
     let page_layout_config = wls.config().page_layout_solver.clone();
     let inner_page_count = wls.layout().len() - 1;
     let spread_config = CoverGeometry::new(&cover, inner_page_count);
@@ -61,11 +57,10 @@ fn update_cover_free(wls: &mut WriteLayoutState<'_>, files: Vec<PhotoFile>) -> R
         page_layout_config: &page_layout_config,
         canvas_config: &spread_config,
     };
-    let mut result = run_solver(&request)?;
+    let result = run_solver(&request)?;
     if result.is_empty() {
         anyhow::bail!("Solver returned no result for cover page");
     }
-    zoom_page_to_bleed(&mut result[0], &spread_config, &cover_bleed);
     wls.layout_mut()[0].slots = result[0].slots.clone();
     wls.layout_mut()[0].photos = result[0].photos.clone();
     Ok(())

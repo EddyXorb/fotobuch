@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::{AppendixConfig, CanvasConfig, CoverConfig, PageArrangement};
+use crate::models::EdgeBleed;
 
 /// Book-specific configuration (page dimensions, bleed, margins, gaps)
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -42,7 +43,7 @@ impl CanvasConfig for BookConfig {
         self.page_height_mm
     }
     fn bleed_mm(&self) -> f64 {
-        self.bleed_mm
+        EdgeBleed::max_inner_mm(self)
     }
     fn margin_mm(&self) -> f64 {
         self.margin_mm

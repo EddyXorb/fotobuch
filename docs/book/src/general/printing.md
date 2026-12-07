@@ -25,6 +25,10 @@ a different bleed on the inside (spine) edge, which `bleed_inside_mm` sets (see
 - With `single-first-right` and `single-first-left`, left-hand and right-hand
   pages alternate from the first inner page, and fotobuch puts the inside bleed
   on the spine side of each page.
+- Photos near a page edge are zoomed into the larger of `bleed_mm` and
+  `bleed_inside_mm` on every edge, whatever the side of the page. The part
+  beyond a page's own bleed is cut off, so a page that moves to the other side
+  keeps its layout.
 
 ## Print services
 

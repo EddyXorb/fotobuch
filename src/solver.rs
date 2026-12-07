@@ -41,10 +41,6 @@ pub struct Request<'a, C: CanvasConfig> {
 }
 
 /// The main entry point for running the photobook layout solver.
-///
-/// The returned slots are centered on the canvas but not zoomed into the bleed:
-/// the bleed of a page edge depends on the page's final position in the book
-/// (spine edge, see `EdgeBleed::for_page`), which the solver does not know.
 pub fn run_solver<C: CanvasConfig>(request: &Request<C>) -> Result<Vec<LayoutPage>, SolverError> {
     if request.groups.is_empty() {
         return Ok(vec![]);
@@ -65,7 +61,7 @@ fn run_single_page<C: CanvasConfig>(
     request: &Request<C>,
 ) -> Result<Vec<LayoutPage>, SolverError> {
     let result = page_layout_solver::solve_page_layout(photos, canvas, request.page_layout_config);
-    let layout_page = conversion::to_layout_page(&result.layout, photos);
+    let layout_page = conversion::to_layout_page(&result.layout, photos, request.canvas_config);
     Ok(vec![layout_page])
 }
 
@@ -86,6 +82,7 @@ fn run_multi_page<C: CanvasConfig>(
             let layout_page = conversion::to_layout_page(
                 page,
                 &photos[curr_idx..curr_idx + page.placements.len()],
+                request.canvas_config,
             );
             curr_idx += page.placements.len();
             layout_page

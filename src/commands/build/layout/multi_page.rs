@@ -1,5 +1,4 @@
 use super::cover_page::{solve_cover_page, split_cover_photos, update_cover_page};
-use super::zoom_solved_pages_to_bleed;
 use crate::models::{
     BookConfig, BookLayoutSolverConfig, LayoutPage, PageLayoutSolverConfig, PageMode, PhotoFile,
     PhotoGroup, build_photo_index,
@@ -104,16 +103,9 @@ impl SolverPlan {
         Ok(pages)
     }
 
-    /// Zooms the solved pages into the bleed of their final position, writes them
-    /// into the layout, refreshes a free-mode cover, and returns the affected
-    /// 0-based layout indices.
-    fn apply(
-        &self,
-        wls: &mut WriteLayoutState<'_>,
-        mut pages: Vec<LayoutPage>,
-    ) -> Result<Vec<usize>> {
-        let first_idx = self.range.map_or(0, |(start, _)| start);
-        zoom_solved_pages_to_bleed(&mut pages, first_idx, &self.book_config);
+    /// Writes the assembled pages into the layout, refreshes a free-mode cover,
+    /// and returns the affected 0-based layout indices.
+    fn apply(&self, wls: &mut WriteLayoutState<'_>, pages: Vec<LayoutPage>) -> Result<Vec<usize>> {
         let affected: Vec<usize> = {
             let layout = wls.layout_mut();
             if let Some((start, end)) = self.range {

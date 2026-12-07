@@ -88,6 +88,13 @@ impl EdgeBleed {
         }
     }
 
+    /// Largest bleed of any inner page edge. Inner pages are zoomed into it
+    /// whatever their side, so moving a page keeps its layout.
+    pub fn max_inner_mm(book: &BookConfig) -> f64 {
+        let e = Self::for_page(book, usize::from(book.cover.active));
+        e.left.max(e.right).max(e.top).max(e.bottom)
+    }
+
     /// `true` if left and right bleed are equal.
     pub fn is_symmetric(&self) -> bool {
         self.left == self.right
@@ -195,6 +202,28 @@ mod tests {
         b.cover.bleed_mm = 5.0;
         assert_eq!(EdgeBleed::for_page(&b, 0), EdgeBleed::uniform(5.0));
         assert_eq!(EdgeBleed::for_page(&b, 1).left, 0.0);
+    }
+
+    #[test]
+    fn max_inner_bleed_is_larger_of_outside_and_inside() {
+        assert_eq!(EdgeBleed::max_inner_mm(&book(None, SingleFirstRight)), 3.0);
+        assert_eq!(
+            EdgeBleed::max_inner_mm(&book(Some(0.0), SingleFirstLeft)),
+            3.0
+        );
+        assert_eq!(
+            EdgeBleed::max_inner_mm(&book(Some(5.0), SingleFirstRight)),
+            5.0
+        );
+        assert_eq!(EdgeBleed::max_inner_mm(&book(Some(5.0), Spread)), 3.0);
+    }
+
+    #[test]
+    fn max_inner_bleed_ignores_cover_bleed() {
+        let mut b = book(Some(5.0), SingleFirstRight);
+        b.cover.active = true;
+        b.cover.bleed_mm = 10.0;
+        assert_eq!(EdgeBleed::max_inner_mm(&b), 5.0);
     }
 
     #[test]

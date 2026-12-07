@@ -1,5 +1,4 @@
 use super::cover_page::update_cover_page;
-use super::zoom_solved_pages_to_bleed;
 use crate::models::{LayoutPage, PhotoFile, PhotoGroup};
 use crate::run_solver;
 use crate::solver::{Request, RequestType};
@@ -58,8 +57,7 @@ fn solve_inner_page(
         page_layout_config: &page_layout_config,
         canvas_config: &book_config,
     };
-    let mut result = run_solver(&request)?;
-    zoom_solved_pages_to_bleed(&mut result, page_idx, &book_config);
+    let result = run_solver(&request)?;
     apply_result(wls.layout_mut(), page_idx, result)
 }
 

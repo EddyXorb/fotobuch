@@ -72,10 +72,6 @@ pub fn compute_outdated_pages(reference: &ProjectState, new: &ProjectState) -> V
                     &reference.layout,
                     &page_hashes,
                     skip_slot_count_check,
-                    |ref_idx| {
-                        EdgeBleed::for_page(&reference.config.book, ref_idx)
-                            == EdgeBleed::for_page(&new.config.book, page_index)
-                    },
                 )
             }),
             ("AR violation", &|| {
@@ -104,7 +100,6 @@ fn page_is_outdated_by_slot_structure(
     reference_layout: &[crate::models::LayoutPage],
     page_hashes: &HashMap<BTreeSet<String>, Vec<usize>>,
     skip_slot_count_check: bool,
-    same_edge_bleed: impl Fn(usize) -> bool,
 ) -> bool {
     let photo_set = new_page.photos.iter().cloned().collect::<BTreeSet<_>>();
     let candidate_indices = match page_hashes.get(&photo_set) {
@@ -112,11 +107,9 @@ fn page_is_outdated_by_slot_structure(
         None => return true,
     };
 
-    // Slots are zoomed to the bleed of their page edges, so a page only matches if
-    // its edge bleed stayed the same (after a move or a bleed/arrangement change).
     let found_match = candidate_indices
         .iter()
-        .any(|&idx| reference_layout[idx].slots == new_page.slots && same_edge_bleed(idx));
+        .any(|&idx| reference_layout[idx].slots == new_page.slots);
 
     if !found_match {
         return true;
@@ -207,14 +200,12 @@ fn find_metadata_changed_photos(
     changed
 }
 
-/// `bleed_inside_mm` and `page_arrangement` are not compared here: they only change
-/// the spine edge of some pages, which the per-page [`EdgeBleed`] check covers.
 fn inner_canvas_changed(reference: &ProjectState, new: &ProjectState) -> bool {
     let r = &reference.config.book;
     let n = &new.config.book;
     r.page_width_mm != n.page_width_mm
         || r.page_height_mm != n.page_height_mm
-        || r.bleed_mm != n.bleed_mm
+        || EdgeBleed::max_inner_mm(r) != EdgeBleed::max_inner_mm(n)
         || r.margin_mm != n.margin_mm
         || r.gap_mm != n.gap_mm
         || r.bleed_threshold_mm != n.bleed_threshold_mm
@@ -839,99 +830,28 @@ mod tests {
         assert_eq!(outdated, vec![0, 1]);
     }
 
-    /// Single inner page with photo "A". `base` modifies both configs, `change` only
-    /// the new one.
-    fn outdated_after_book_change(
-        base: impl Fn(&mut crate::models::BookConfig),
-        change: impl FnOnce(&mut crate::models::BookConfig),
-    ) -> Vec<usize> {
+    /// Single inner page with photo "A"; the new state has the inside bleed set.
+    fn outdated_after_bleed_inside(bleed_inside_mm: f64) -> Vec<usize> {
         let slot = make_slot(0.0, 0.0, 100.0, 100.0);
-        let pages = vec![make_page(0, vec!["A".to_string()], vec![slot])];
-        let mut reference = make_state("ref", pages.clone());
-        base(&mut reference.config.book);
+        let mut reference = make_state("ref", vec![make_page(0, vec!["A".into()], vec![slot])]);
         reference.photos = vec![PhotoGroup {
             group: "g".to_string(),
             sort_key: "2024-01-01T00:00:00Z".to_string(),
             files: vec![make_photo("A", 100, 100, 1.0)],
         }];
-        let mut new = make_state("new", pages);
-        base(&mut new.config.book);
-        new.photos = reference.photos.clone();
-        change(&mut new.config.book);
-        compute_outdated_pages(&reference, &new)
-    }
-
-    fn no_base(_: &mut crate::models::BookConfig) {}
-
-    fn inside_bleed_zero(book: &mut crate::models::BookConfig) {
-        book.bleed_inside_mm = Some(0.0);
-    }
-
-    #[test]
-    fn test_bleed_inside_change_marks_inner_pages_outdated() {
-        let outdated = outdated_after_book_change(no_base, |book| book.bleed_inside_mm = Some(0.0));
-        assert_eq!(outdated, vec![0]);
-    }
-
-    #[test]
-    fn test_bleed_inside_set_to_bleed_mm_keeps_pages_up_to_date() {
-        let outdated = outdated_after_book_change(no_base, |book| book.bleed_inside_mm = Some(3.0));
-        assert!(outdated.is_empty());
-    }
-
-    #[test]
-    fn test_page_arrangement_change_with_inside_bleed_marks_inner_pages_outdated() {
-        let outdated = outdated_after_book_change(inside_bleed_zero, |book| {
-            book.page_arrangement = crate::models::PageArrangement::SingleFirstLeft;
-        });
-        assert_eq!(outdated, vec![0]);
-    }
-
-    #[test]
-    fn test_page_arrangement_change_with_symmetric_bleed_keeps_pages_up_to_date() {
-        let outdated = outdated_after_book_change(no_base, |book| {
-            book.page_arrangement = crate::models::PageArrangement::Spread;
-        });
-        assert!(outdated.is_empty());
-    }
-
-    #[test]
-    fn test_bleed_inside_change_in_spread_keeps_pages_up_to_date() {
-        let outdated = outdated_after_book_change(
-            |book| book.page_arrangement = crate::models::PageArrangement::Spread,
-            |book| book.bleed_inside_mm = Some(0.0),
-        );
-        assert!(outdated.is_empty());
-    }
-
-    /// Reference `[A, B]` swapped to `[B, A]`; each page keeps its slots.
-    fn outdated_after_swap(bleed_inside_mm: Option<f64>) -> Vec<usize> {
-        let slot = make_slot(0.0, 0.0, 100.0, 100.0);
-        let a = make_page(0, vec!["A".to_string()], vec![slot.clone()]);
-        let b = make_page(1, vec!["B".to_string()], vec![slot]);
-        let mut reference = make_state("ref", vec![a.clone(), b.clone()]);
-        reference.config.book.bleed_inside_mm = bleed_inside_mm;
-        reference.photos = vec![PhotoGroup {
-            group: "g".to_string(),
-            sort_key: "2024-01-01T00:00:00Z".to_string(),
-            files: vec![
-                make_photo("A", 100, 100, 1.0),
-                make_photo("B", 100, 100, 1.0),
-            ],
-        }];
         let mut new = reference.clone();
-        new.layout = vec![b, a];
+        new.config.book.bleed_inside_mm = Some(bleed_inside_mm);
         compute_outdated_pages(&reference, &new)
     }
 
     #[test]
-    fn test_swap_with_inside_bleed_marks_pages_on_other_side_outdated() {
-        assert_eq!(outdated_after_swap(Some(0.0)), vec![0, 1]);
+    fn test_smaller_bleed_inside_keeps_pages_up_to_date() {
+        assert!(outdated_after_bleed_inside(0.0).is_empty());
     }
 
     #[test]
-    fn test_swap_with_symmetric_bleed_keeps_pages_up_to_date() {
-        assert!(outdated_after_swap(None).is_empty());
+    fn test_larger_bleed_inside_marks_inner_pages_outdated() {
+        assert_eq!(outdated_after_bleed_inside(5.0), vec![0]);
     }
 
     #[test]
