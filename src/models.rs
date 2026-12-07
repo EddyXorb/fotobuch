@@ -7,6 +7,7 @@
 //! - **Request**: SolverRequest
 mod config;
 mod cover;
+mod edge_bleed;
 mod layout;
 mod page_position;
 mod photos;
@@ -24,8 +25,9 @@ pub use config::{
     SpineConfig, ValidationError, validate_book_layout_solver_config,
 };
 pub use cover::CoverGeometry;
+pub use edge_bleed::EdgeBleed;
 pub use layout::{LayoutPage, PageMode, Slot};
-pub use page_position::{EdgeBleed, PagePosition};
+pub use page_position::PagePosition;
 pub use photos::{PhotoFile, PhotoGroup, build_photo_index, collect_photos_as_groups};
 pub use state::ProjectState;
 pub use state_io::{read_state_yaml, write_state_yaml};
