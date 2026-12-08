@@ -5,7 +5,31 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.3.0] - 2926-07-13
+## [0.3.1] - 2026-12-08
+
+### Added
+
+- Release archives and the AppImage now ship `LICENSE` and `THIRD-PARTY-LICENSES.txt`
+  with the licenses and notices of all bundled dependencies, fonts and assets.
+- Contributing guide with contribution terms, AI policy and pull request template.
+
+### Changed
+
+- fotobuch is declared as `AGPL-3.0-or-later` in `Cargo.toml`.
+- Clearer separation of library and CLI, with more helpful error messages.
+- Installation instructions moved to the general section of the README, including
+  how to start the app on macOS despite the Gatekeeper warning.
+- Internal refactorings of the solver, state handling, data models and build
+  pipeline; no change in behavior.
+- Updated dependencies, including egui 0.37 and rand 0.10.
+
+### Fixed
+
+- The cover page now uses the cover bleed (`book.cover.bleed_mm`) for its TrimBox
+  instead of the bleed of the inner pages.
+- Dependencies with known security advisories (libz-sys, pulldown-cmark) updated.
+
+## [0.3.0] - 2026-06-13
 
 ### Added
 
