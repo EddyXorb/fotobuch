@@ -136,16 +136,13 @@ fn add_pdf_boxes(pdf_bytes: &[u8], book: &BookConfig) -> Result<Vec<u8>> {
             .map_err(|e| anyhow::anyhow!("Page is not a dict: {e}"))?;
         page.set(b"TrimBox", Object::Array(trim_box));
         page.set(b"BleedBox", Object::Array(bleed_box));
+
+        debug!("Page {pdf_page}: TrimBox inset by {edges:?} mm");
     }
 
     let mut output = Vec::new();
     doc.save_to(&mut output)
         .map_err(|e| anyhow::anyhow!("Failed to write PDF with boxes: {e}"))?;
-
-    debug!(
-        "Added TrimBox and BleedBox with bleed {:.1} mm, inside bleed {:?} mm",
-        book.bleed_mm, book.bleed_inside_mm
-    );
 
     Ok(output)
 }
@@ -453,6 +450,25 @@ mod tests {
         assert_box_mm(boxes_mm(&doc, ids[1], b"TrimBox"), [0.0, 3.0, 290.0, 293.0]);
         assert_box_mm(boxes_mm(&doc, ids[2], b"TrimBox"), [3.0, 3.0, 293.0, 293.0]);
         assert_box_mm(boxes_mm(&doc, ids[3], b"TrimBox"), [0.0, 3.0, 290.0, 293.0]);
+    }
+
+    #[test]
+    fn add_pdf_boxes_uses_cover_bleed_for_first_page() {
+        let mut book = BookConfig {
+            page_width_mm: 200.0,
+            page_height_mm: 250.0,
+            bleed_mm: 3.0,
+            ..BookConfig::default()
+        };
+        book.cover.active = true;
+        book.cover.bleed_mm = 10.0;
+        let doc = facing_pdf(&[(420.0, 270.0), (206.0, 256.0)], &book);
+        let ids: Vec<_> = doc.get_pages().values().copied().collect();
+        assert_box_mm(
+            boxes_mm(&doc, ids[0], b"TrimBox"),
+            [10.0, 10.0, 410.0, 260.0],
+        );
+        assert_box_mm(boxes_mm(&doc, ids[1], b"TrimBox"), [3.0, 3.0, 203.0, 253.0]);
     }
 
     #[test]
