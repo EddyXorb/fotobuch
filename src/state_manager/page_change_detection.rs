@@ -2,7 +2,7 @@
 
 use tracing::debug;
 
-use crate::models::{ProjectState, SpineConfig};
+use crate::models::{EdgeBleed, ProjectState, SpineConfig};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 const ASPECT_RATIO_THRESHOLD: f64 = 0.005;
@@ -205,7 +205,7 @@ fn inner_canvas_changed(reference: &ProjectState, new: &ProjectState) -> bool {
     let n = &new.config.book;
     r.page_width_mm != n.page_width_mm
         || r.page_height_mm != n.page_height_mm
-        || r.bleed_mm != n.bleed_mm
+        || EdgeBleed::max_inner_mm(r) != EdgeBleed::max_inner_mm(n)
         || r.margin_mm != n.margin_mm
         || r.gap_mm != n.gap_mm
         || r.bleed_threshold_mm != n.bleed_threshold_mm
@@ -265,6 +265,8 @@ mod tests {
                     page_width_mm: 420.0,
                     page_height_mm: 297.0,
                     bleed_mm: 3.0,
+                    bleed_inside_mm: None,
+                    page_arrangement: Default::default(),
                     margin_mm: 10.0,
                     gap_mm: 5.0,
                     bleed_threshold_mm: 3.0,
@@ -826,6 +828,30 @@ mod tests {
 
         let outdated = compute_outdated_pages(&reference, &new);
         assert_eq!(outdated, vec![0, 1]);
+    }
+
+    /// Single inner page with photo "A"; the new state has the inside bleed set.
+    fn outdated_after_bleed_inside(bleed_inside_mm: f64) -> Vec<usize> {
+        let slot = make_slot(0.0, 0.0, 100.0, 100.0);
+        let mut reference = make_state("ref", vec![make_page(0, vec!["A".into()], vec![slot])]);
+        reference.photos = vec![PhotoGroup {
+            group: "g".to_string(),
+            sort_key: "2024-01-01T00:00:00Z".to_string(),
+            files: vec![make_photo("A", 100, 100, 1.0)],
+        }];
+        let mut new = reference.clone();
+        new.config.book.bleed_inside_mm = Some(bleed_inside_mm);
+        compute_outdated_pages(&reference, &new)
+    }
+
+    #[test]
+    fn test_smaller_bleed_inside_keeps_pages_up_to_date() {
+        assert!(outdated_after_bleed_inside(0.0).is_empty());
+    }
+
+    #[test]
+    fn test_larger_bleed_inside_marks_inner_pages_outdated() {
+        assert_eq!(outdated_after_bleed_inside(5.0), vec![0]);
     }
 
     #[test]

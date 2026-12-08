@@ -37,7 +37,7 @@ pub(crate) fn to_layout_page(
     canvas_config: &impl CanvasConfig,
 ) -> LayoutPage {
     let centered = layout.centered();
-    let adapted = output_transform::zoom_to_respect_bleed(&centered, canvas_config);
+    let adapted = output_transform::apply_bleed_scaling(&centered, canvas_config);
 
     let photo_ids: Vec<String> = adapted
         .placements

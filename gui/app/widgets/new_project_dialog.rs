@@ -1,7 +1,7 @@
 use crate::state::{InteractionState, NewProjectDialogState};
 use crate::task::BackgroundTask;
 use fotobuch::commands::project::new::{NewConfig, validate_project_name};
-use fotobuch::models::{PreviewConfig, ProjectConfig};
+use fotobuch::models::{PageArrangement, PreviewConfig, ProjectConfig};
 
 pub fn show(
     ctx: &egui::Context,
@@ -44,6 +44,26 @@ fn body(ui: &mut egui::Ui, s: &mut NewProjectDialogState, cmds: &mut Vec<Backgro
             ui.text_edit_singleline(&mut s.bleed_mm);
             ui.end_row();
 
+            ui.label("Bleed inside (mm)")
+                .on_hover_text("Bleed on the spine edge of inner pages. Empty = same as Bleed.");
+            ui.add(egui::TextEdit::singleline(&mut s.bleed_inside_mm).hint_text("= Bleed"));
+            ui.end_row();
+
+            ui.label("Page arrangement").on_hover_text(
+                "Single pages starting on the right (inside covers unprinted, e.g. CEWE) or \
+                 on the left, or full spreads (e.g. layflat) without a spine edge.",
+            );
+            ui.horizontal(|ui| {
+                for (value, label) in [
+                    (PageArrangement::SingleFirstRight, "First right"),
+                    (PageArrangement::SingleFirstLeft, "First left"),
+                    (PageArrangement::Spread, "Spread"),
+                ] {
+                    ui.radio_value(&mut s.page_arrangement, value, label);
+                }
+            });
+            ui.end_row();
+
             ui.label("Margin (mm)");
             ui.text_edit_singleline(&mut s.margin_mm);
             ui.end_row();
@@ -79,6 +99,7 @@ fn body(ui: &mut egui::Ui, s: &mut NewProjectDialogState, cmds: &mut Vec<Backgro
     let dims_valid = s.width_mm.parse::<f64>().is_ok()
         && s.height_mm.parse::<f64>().is_ok()
         && s.bleed_mm.parse::<f64>().is_ok()
+        && parse_optional_mm(&s.bleed_inside_mm).is_ok()
         && s.margin_mm.parse::<f64>().is_ok();
     let can_submit = name_valid && dims_valid && spine_valid;
 
@@ -103,10 +124,21 @@ fn body(ui: &mut egui::Ui, s: &mut NewProjectDialogState, cmds: &mut Vec<Backgro
     });
 }
 
+/// Parses an optional mm value: empty (or whitespace) → `None`.
+fn parse_optional_mm(s: &str) -> Result<Option<f64>, std::num::ParseFloatError> {
+    let s = s.trim();
+    if s.is_empty() {
+        Ok(None)
+    } else {
+        s.parse().map(Some)
+    }
+}
+
 fn parse_config(s: &NewProjectDialogState) -> Option<NewConfig> {
     let width_mm = s.width_mm.parse::<f64>().ok()?;
     let height_mm = s.height_mm.parse::<f64>().ok()?;
     let bleed_mm = s.bleed_mm.parse::<f64>().ok()?;
+    let bleed_inside_mm = parse_optional_mm(&s.bleed_inside_mm).ok()?;
     let margin_mm = s.margin_mm.parse::<f64>().ok()?;
 
     let (spine_grow_per_10_pages_mm, spine_mm) = if s.with_cover {
@@ -140,6 +172,8 @@ fn parse_config(s: &NewProjectDialogState) -> Option<NewConfig> {
         width_mm,
         height_mm,
         bleed_mm,
+        bleed_inside_mm,
+        page_arrangement: s.page_arrangement,
         with_cover: s.with_cover,
         cover_width_mm: None,
         cover_height_mm: None,
@@ -148,4 +182,17 @@ fn parse_config(s: &NewProjectDialogState) -> Option<NewConfig> {
         margin_mm,
         base_config: Some(base_config),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn optional_mm_empty_is_none() {
+        assert_eq!(parse_optional_mm(""), Ok(None));
+        assert_eq!(parse_optional_mm("  "), Ok(None));
+        assert_eq!(parse_optional_mm("0"), Ok(Some(0.0)));
+        assert!(parse_optional_mm("x").is_err());
+    }
 }

@@ -39,12 +39,14 @@ automatically for any field you don't set.
 | Field                | Default      | Description                                                                                                                                                                                                                        |
 | -------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `title`              | `"Untitled"` | Book title. Used as the default spine text on the cover.                                                                                                                                                                           |
-| **`page_width_mm`**  | `210.0`      | **Page width in mm.** Set at project creation with `--width`. The resulting PDF's width will have exactly this width plus any bleed. If you want double-page spreads, use the combined width (e.g. `420`).                         |
+| **`page_width_mm`**  | `210.0`      | **Page width in mm.** Set at project creation with `--width`. The resulting PDF's width will have exactly this width plus any bleed. If you want double-page spreads, use the combined width (e.g. `420`) and `page_arrangement: spread`. |
 | **`page_height_mm`** | `297.0`      | **Page height in mm.** Set at project creation with `--height`.                                                                                                                                                                    |
 | **`bleed_mm`**       | `3.0`        | **Bleed area in mm** added around each page. Only active when `margin_mm` is `0`. Cut off by the printer. Most services require 3 mm.                                                                                              |
+| `bleed_inside_mm`    | `bleed_mm`   | Bleed in mm on the **inside (spine) edge** of inner pages; `null` means `bleed_mm`. Ignored for the cover and for `page_arrangement: spread`. Print services with facing-page layouts, such as CEWE, expect `0`; inner pages are then `page_width_mm + bleed_mm` wide. Set at project creation with `--bleed-inside`. |
+| `page_arrangement`   | `single-first-right` | **How inner pages appear in the printed book.** `single-first-right`: single pages, the first inner page is a right-hand page (inside covers stay unprinted, e.g. CEWE). `single-first-left`: the first inner page is a left-hand page (the product also prints the inside of the front cover). `spread`: every page is a full spread (e.g. layflat binding) without a spine edge. Set at project creation with `--page-arrangement`. |
 | **`margin_mm`**      | `0.0`        | **Minimum inset from the page edge.** `0` = edge-to-edge (photos may bleed). `> 0` = white border (bleed extension is disabled).                                                                                                   |
 | **`gap_mm`**         | `5.0`        | **Space in mm between photos** on the same page.                                                                                                                                                                                   |
-| `bleed_threshold_mm` | `3.0`        | Only active when `margin_mm` is `0`. If a photo's edge is closer to the page edge than this value, the layout is scaled so the photo extends fully into the bleed area. Prevents thin white strips at the page edge after cutting. |
+| `bleed_threshold_mm` | `3.0`        | Only active when `margin_mm` is `0`. If a photo's edge is closer to the page edge than this value, the layout is scaled so the photo extends fully into the bleed area ([bleed scaling](../glossary.md#bleed-scaling)). Prevents thin white strips at the page edge after cutting. |
 | `dpi`                | `300.0`      | DPI for the final release PDF. Controls the resolution of cached images used in the release build.                                                                                                                                 |
 
 ---
@@ -225,6 +227,7 @@ config:
   book:
     title: "Italy 2024"
     page_width_mm: 420.0    # double-page spread
+    page_arrangement: spread
     page_height_mm: 297.0
     bleed_mm: 3.0
     margin_mm: 0.0
