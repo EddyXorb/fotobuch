@@ -2,7 +2,9 @@
 
 use anyhow::{Context, Result};
 use std::fs;
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
+use typst::layout::PageRanges;
 
 use crate::models::BookConfig;
 
@@ -37,7 +39,15 @@ fn compile_to_intermediate_document(template_path: &Path) -> Result<typst_layout
 /// Compiles a Typst template and returns the raw PDF bytes.
 fn compile_to_pdf_bytes(template_path: &Path) -> Result<Vec<u8>> {
     let document = compile_to_intermediate_document(template_path)?;
-    typst_pdf::pdf(&document, &typst_pdf::PdfOptions::default()).map_err(|errors| {
+    export_pdf(&document, &typst_pdf::PdfOptions::default())
+}
+
+/// Exports a compiled document to raw PDF bytes.
+fn export_pdf(
+    document: &typst_layout::PagedDocument,
+    options: &typst_pdf::PdfOptions,
+) -> Result<Vec<u8>> {
+    typst_pdf::pdf(document, options).map_err(|errors| {
         let error_msg = errors
             .iter()
             .map(|e| format!("{:?}", e))
@@ -53,9 +63,7 @@ fn compile_to_pdf_bytes(template_path: &Path) -> Result<Vec<u8>> {
 /// * `template_path` - Path to the `.typ` template file
 /// * `output_path` - Path where the PDF should be saved
 pub fn compile(template_path: &Path, output_path: &Path) -> Result<()> {
-    let pdf_bytes = compile_to_pdf_bytes(template_path)?;
-    fs::write(output_path, pdf_bytes)
-        .with_context(|| format!("Failed to write PDF: {}", output_path.display()))
+    write_pdf(output_path, &compile_to_pdf_bytes(template_path)?)
 }
 
 /// Compiles the preview PDF with bleed and sets TrimBox/BleedBox in the output PDF.
@@ -68,33 +76,102 @@ pub fn compile_preview(
     let template = project_root.join(format!("{project_name}.typ"));
     let output = project_root.join(format!("{project_name}.pdf"));
 
-    let pdf_bytes = add_pdf_boxes(&compile_to_pdf_bytes(&template)?, book)?;
-    fs::write(&output, pdf_bytes)
-        .with_context(|| format!("Failed to write PDF: {}", output.display()))?;
+    write_pdf(
+        &output,
+        &add_pdf_boxes(&compile_to_pdf_bytes(&template)?, book, 0)?,
+    )?;
     Ok(output)
+}
+
+/// Written PDF files of a build.
+#[derive(Debug)]
+pub struct PdfOutput {
+    /// The whole book, or only the inner pages when the cover is written
+    /// separately.
+    pub pdf_path: PathBuf,
+    /// `{name}_final_cover.pdf` of a release build when `book.cover.separate_pdf`
+    /// is set and the cover is active, otherwise `None`.
+    pub cover_pdf_path: Option<PathBuf>,
 }
 
 /// Compiles the final PDF with bleed and sets TrimBox/BleedBox in the output PDF.
 ///
 /// Generates `final.typ` from `{name}.typ` with `is_final = true`.
-/// Template: `{project_root}/final.typ` → Output: `{project_root}/{name}_final.pdf`
+/// Template: `{project_root}/final.typ` → Output: `{project_root}/{name}_final.pdf`.
+/// With an active cover and `book.cover.separate_pdf`, the cover (page 0) goes
+/// to `{name}_final_cover.pdf` and `{name}_final.pdf` holds only the inner pages.
 pub fn compile_final(
     project_root: &Path,
     project_name: &str,
     book: &BookConfig,
-) -> Result<PathBuf> {
+) -> Result<PdfOutput> {
     let source_template = project_root.join(format!("{project_name}.typ"));
     let final_template = project_root.join("final.typ");
     let output = project_root.join(format!("{}_final.pdf", project_name));
+    let cover_output = project_root.join(format!("{}_final_cover.pdf", project_name));
 
     generate_final_template(&source_template, &final_template)?;
+    let document = compile_to_intermediate_document(&final_template)?;
 
-    let pdf_bytes = add_pdf_boxes(&compile_to_pdf_bytes(&final_template)?, book)?;
+    if !(book.cover.active && book.cover.separate_pdf) {
+        let pdf_bytes = export_pdf(&document, &typst_pdf::PdfOptions::default())?;
+        write_pdf(&output, &add_pdf_boxes(&pdf_bytes, book, 0)?)?;
+        remove_stale_pdf(&cover_output)?;
+        return Ok(PdfOutput {
+            pdf_path: output,
+            cover_pdf_path: None,
+        });
+    }
 
-    fs::write(&output, pdf_bytes)
-        .with_context(|| format!("Failed to write PDF: {}", output.display()))?;
+    anyhow::ensure!(
+        document.pages().len() > 1,
+        "Cannot write a separate cover PDF: the book has no inner pages"
+    );
+    write_pdf_pages(&document, book, 0, Some(0), &cover_output)?;
+    write_pdf_pages(&document, book, 1, None, &output)?;
+    Ok(PdfOutput {
+        pdf_path: output,
+        cover_pdf_path: Some(cover_output),
+    })
+}
 
-    Ok(output)
+/// Exports the document pages `first..=last` (0-based, `last = None`: to the
+/// end), adds the PDF boxes and writes them to `output`.
+fn write_pdf_pages(
+    document: &typst_layout::PagedDocument,
+    book: &BookConfig,
+    first: usize,
+    last: Option<usize>,
+    output: &Path,
+) -> Result<()> {
+    // `PageRanges` are 1-based.
+    let range = NonZeroUsize::new(first + 1)..=last.and_then(|p| NonZeroUsize::new(p + 1));
+    let options = typst_pdf::PdfOptions {
+        page_ranges: Some(PageRanges::new(vec![range])),
+        // typst cannot export a page range as tagged PDF.
+        tagged: false,
+        ..Default::default()
+    };
+    write_pdf(
+        output,
+        &add_pdf_boxes(&export_pdf(document, &options)?, book, first)?,
+    )
+}
+
+fn write_pdf(output: &Path, pdf_bytes: &[u8]) -> Result<()> {
+    fs::write(output, pdf_bytes)
+        .with_context(|| format!("Failed to write PDF: {}", output.display()))
+}
+
+/// Removes a PDF left over from an earlier build, e.g. the cover PDF after
+/// `separate_pdf` was turned off.
+fn remove_stale_pdf(path: &Path) -> Result<()> {
+    match fs::remove_file(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            Err(e).with_context(|| format!("Failed to remove stale PDF: {}", path.display()))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Generates `final.typ` from the preview template with `is_final = true`.
@@ -230,7 +307,7 @@ mod tests {
         let result = compile_final(temp.path(), "mybook", &uniform_book(0.0));
 
         assert!(result.is_ok(), "compile_final failed: {:?}", result.err());
-        let pdf_path = result.unwrap();
+        let pdf_path = result.unwrap().pdf_path;
         assert_eq!(pdf_path, temp.path().join("mybook_final.pdf"));
         assert!(pdf_path.exists());
 
@@ -253,17 +330,25 @@ mod tests {
         }
     }
 
+    /// Typst source with one page per entry of the given size (mm).
+    fn pages_src(sizes_mm: &[(f64, f64)]) -> String {
+        sizes_mm
+            .iter()
+            .map(|(w, h)| format!("#page(width: {w}mm, height: {h}mm)[x]\n"))
+            .collect()
+    }
+
     /// Compiles `pages` pages of the given size (mm) and adds boxes.
     fn facing_pdf(sizes_mm: &[(f64, f64)], book: &BookConfig) -> Document {
         let temp = TempDir::new().unwrap();
         let template = temp.path().join("facing.typ");
-        let src: String = sizes_mm
-            .iter()
-            .map(|(w, h)| format!("#page(width: {w}mm, height: {h}mm)[x]\n"))
-            .collect();
-        fs::write(&template, src).unwrap();
+        fs::write(&template, pages_src(sizes_mm)).unwrap();
         let pdf_bytes = compile_to_pdf_bytes(&template).unwrap();
-        Document::load_mem(&add_pdf_boxes(&pdf_bytes, book).unwrap()).unwrap()
+        Document::load_mem(&add_pdf_boxes(&pdf_bytes, book, 0).unwrap()).unwrap()
+    }
+
+    fn page_ids(doc: &Document) -> Vec<lopdf::ObjectId> {
+        doc.get_pages().values().copied().collect()
     }
 
     fn uniform_book(bleed_mm: f64) -> BookConfig {
@@ -360,6 +445,80 @@ mod tests {
         assert_box_mm(boxes_mm(&doc, ids[1], b"TrimBox"), [3.0, 3.0, 203.0, 253.0]);
     }
 
+    const COVER_MM: (f64, f64) = (500.0, 306.0);
+    const INNER_MM: (f64, f64) = (293.0, 296.0);
+
+    /// Writes `mybook.typ` with the given page sizes and runs [`compile_final`].
+    fn compile_final_pages(
+        temp: &TempDir,
+        sizes_mm: &[(f64, f64)],
+        book: &BookConfig,
+    ) -> PdfOutput {
+        let src = format!("#let is_final = false\n{}", pages_src(sizes_mm));
+        fs::write(temp.path().join("mybook.typ"), src).unwrap();
+        compile_final(temp.path(), "mybook", book).unwrap()
+    }
+
+    #[test]
+    fn compile_final_separate_pdf_writes_cover_and_inner_pages() {
+        let temp = TempDir::new().unwrap();
+        let mut book = cewe_book(true);
+        book.cover.separate_pdf = true;
+        let result = compile_final_pages(&temp, &[COVER_MM, INNER_MM, INNER_MM, INNER_MM], &book);
+
+        let cover_path = temp.path().join("mybook_final_cover.pdf");
+        assert_eq!(result.pdf_path, temp.path().join("mybook_final.pdf"));
+        assert_eq!(result.cover_pdf_path.as_ref(), Some(&cover_path));
+        assert!(cover_path.exists(), "cover PDF must be written");
+
+        let cover = Document::load(&cover_path).unwrap();
+        let cover_ids = page_ids(&cover);
+        assert_eq!(cover_ids.len(), 1, "cover PDF must contain only the cover");
+        assert_box_mm(
+            boxes_mm(&cover, cover_ids[0], b"TrimBox"),
+            [3.0, 3.0, 497.0, 303.0],
+        );
+
+        let inner = Document::load(&result.pdf_path).unwrap();
+        let inner_ids = page_ids(&inner);
+        assert_eq!(inner_ids.len(), 3, "inner PDF must not contain the cover");
+        // Document pages 1, 2, 3: right-, left-, right-hand page.
+        let expected_trim = [
+            [0.0, 3.0, 290.0, 293.0],
+            [3.0, 3.0, 293.0, 293.0],
+            [0.0, 3.0, 290.0, 293.0],
+        ];
+        for (id, trim) in inner_ids.iter().zip(expected_trim) {
+            assert_box_mm(boxes_mm(&inner, *id, b"TrimBox"), trim);
+        }
+    }
+
+    #[test]
+    fn compile_final_separate_pdf_without_active_cover_writes_one_pdf() {
+        let temp = TempDir::new().unwrap();
+        let mut book = cewe_book(false);
+        book.cover.separate_pdf = true;
+        let result = compile_final_pages(&temp, &[INNER_MM; 3], &book);
+
+        assert_eq!(result.pdf_path, temp.path().join("mybook_final.pdf"));
+        assert_eq!(result.cover_pdf_path, None);
+        assert!(!temp.path().join("mybook_final_cover.pdf").exists());
+        let doc = Document::load(&result.pdf_path).unwrap();
+        assert_eq!(page_ids(&doc).len(), 3);
+    }
+
+    #[test]
+    fn compile_final_single_pdf_removes_stale_cover_pdf() {
+        let temp = TempDir::new().unwrap();
+        let stale_cover = temp.path().join("mybook_final_cover.pdf");
+        fs::write(&stale_cover, "stale").unwrap();
+
+        let result = compile_final_pages(&temp, &[COVER_MM, INNER_MM], &cewe_book(true));
+
+        assert_eq!(result.cover_pdf_path, None);
+        assert!(!stale_cover.exists(), "stale cover PDF must be removed");
+    }
+
     #[test]
     fn spread_keeps_boxes_symmetric_despite_bleed_inside() {
         let book = BookConfig {
@@ -382,7 +541,7 @@ mod tests {
         let template = temp.path().join("old.typ");
         fs::write(&template, "#set page(width: 296mm, height: 296mm)\nx").unwrap();
         let pdf_bytes = compile_to_pdf_bytes(&template).unwrap();
-        let err = add_pdf_boxes(&pdf_bytes, &cewe_book(false)).unwrap_err();
+        let err = add_pdf_boxes(&pdf_bytes, &cewe_book(false), 0).unwrap_err();
         assert!(err.to_string().contains("bleed_inside_mm"));
     }
 
@@ -406,7 +565,7 @@ mod tests {
         let pdf_bytes = compile_to_pdf_bytes(&template).unwrap();
 
         let bleed_mm = 3.0_f64;
-        let result = add_pdf_boxes(&pdf_bytes, &uniform_book(bleed_mm));
+        let result = add_pdf_boxes(&pdf_bytes, &uniform_book(bleed_mm), 0);
         assert!(result.is_ok(), "add_pdf_boxes failed: {:?}", result.err());
         let annotated = result.unwrap();
 
