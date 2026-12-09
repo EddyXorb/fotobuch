@@ -73,7 +73,7 @@ Domain-specific terms used throughout fotobuch. This is the authoritative defini
 
 ## Output
 
-| Term              | Definition                                                                                                                              |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| **Preview**       | A fast, screen-resolution render of a [page](#page) shown in the [central panel](#central-panel) and [nav bar](#nav-bar) while working. |
-| **Release Build** | A full print-quality PDF export of the complete photo book, saved as `{project-name}_final.pdf` in the [project](#project) folder.      |
+| Term              | Definition                                                                                                                                                                                                                                       |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Preview**       | A fast, screen-resolution render of a [page](#page) shown in the [central panel](#central-panel) and [nav bar](#nav-bar) while working.                                                                                                          |
+| **Release Build** | A full print-quality PDF export of the complete photo book, saved as `{project-name}_final.pdf` in the [project](#project) folder. With `cover.separate_pdf: true`, the [cover](#cover) is saved separately as `{project-name}_final_cover.pdf`. |

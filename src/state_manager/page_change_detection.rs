@@ -2,7 +2,7 @@
 
 use tracing::debug;
 
-use crate::models::{EdgeBleed, ProjectState, SpineConfig};
+use crate::models::{CoverConfig, EdgeBleed, ProjectState, SpineConfig};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 const ASPECT_RATIO_THRESHOLD: f64 = 0.005;
@@ -223,7 +223,12 @@ fn cover_canvas_changed(reference: &ProjectState, new: &ProjectState) -> bool {
     let r = &reference.config.book.cover;
     let n = &new.config.book.cover;
     let inner_count_changed = inner_page_count(reference) != inner_page_count(new);
-    r != n || spine_changed(&r.spine, &n.spine, inner_count_changed)
+    // `separate_pdf` only splits the release output, it does not change the layout.
+    let layout_config_changed = CoverConfig {
+        separate_pdf: n.separate_pdf,
+        ..r.clone()
+    } != *n;
+    layout_config_changed || spine_changed(&r.spine, &n.spine, inner_count_changed)
 }
 
 fn spine_changed(r: &SpineConfig, n: &SpineConfig, inner_count_changed: bool) -> bool {
@@ -879,6 +884,23 @@ mod tests {
 
         let outdated = compute_outdated_pages(&reference, &new);
         assert_eq!(outdated, vec![0]); // only cover page
+    }
+
+    #[test]
+    fn test_separate_pdf_toggle_keeps_cover_up_to_date() {
+        let slot = make_slot(0.0, 0.0, 100.0, 100.0);
+        let cover_page = make_page(0, vec!["A".to_string()], vec![slot]);
+
+        let mut reference = make_state_with_cover("ref", vec![cover_page], CoverMode::Free);
+        reference.photos = vec![PhotoGroup {
+            group: "g".to_string(),
+            sort_key: "2024-01-01T00:00:00Z".to_string(),
+            files: vec![make_photo("A", 100, 100, 1.0)],
+        }];
+        let mut new = reference.clone();
+        new.config.book.cover.separate_pdf = true; // output option only
+
+        assert!(compute_outdated_pages(&reference, &new).is_empty());
     }
 
     #[test]

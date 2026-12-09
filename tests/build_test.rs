@@ -932,21 +932,24 @@ fn trim_inset_pt(media: [f32; 4], trim: [f32; 4]) -> [f32; 4] {
     ]
 }
 
-#[test]
-fn release_pdf_uses_cover_bleed_for_cover_trim_box() -> Result<()> {
-    common::init_tests();
-    const MM_TO_PT: f32 = 72.0 / 25.4;
+const MM_TO_PT: f32 = 72.0 / 25.4;
 
-    let temp_dir = TempDir::new()?;
+/// Creates a project with a cover (cover bleed 10 mm, inner bleed 3 mm),
+/// builds its layout and runs a release build.
+fn release_with_cover(
+    temp_dir: &TempDir,
+    separate_pdf: bool,
+) -> Result<(PathBuf, fotobuch::commands::build::BuildResult)> {
     let config = NewConfig {
         with_cover: true,
         spine_mm: Some(10.0),
         ..default_new_config()
     };
-    let project_root = create_test_project_with_photos_from(&temp_dir, &config)?;
+    let project_root = create_test_project_with_photos_from(temp_dir, &config)?;
 
     let mut mgr = StateManager::open(&project_root)?;
     mgr.state.config.book.cover.bleed_mm = 10.0;
+    mgr.state.config.book.cover.separate_pdf = separate_pdf;
     mgr.finish("test: set cover bleed")?;
 
     build(
@@ -965,27 +968,71 @@ fn release_pdf_uses_cover_bleed_for_cover_trim_box() -> Result<()> {
             skip_cache_update: false,
         },
     )?;
+    Ok((project_root, result.result))
+}
 
-    let boxes = media_and_trim_boxes(&result.result.pdf_path)?;
+fn assert_trim_inset(media: [f32; 4], trim: [f32; 4], expected_pt: f32, what: &str) {
+    for inset in trim_inset_pt(media, trim) {
+        assert!(
+            (inset - expected_pt).abs() < 0.01,
+            "{what} TrimBox inset {inset} pt, expected {expected_pt} pt"
+        );
+    }
+}
+
+#[test]
+fn release_pdf_uses_cover_bleed_for_cover_trim_box() -> Result<()> {
+    common::init_tests();
+    let temp_dir = TempDir::new()?;
+    let (_, result) = release_with_cover(&temp_dir, false)?;
+
+    assert_eq!(result.cover_pdf_path, None);
+    let boxes = media_and_trim_boxes(&result.pdf_path)?;
     assert!(
         boxes.len() >= 2,
         "expected cover and at least one inner page"
     );
 
     let (cover_bleed, inner_bleed) = (10.0 * MM_TO_PT, 3.0 * MM_TO_PT);
-    for inset in trim_inset_pt(boxes[0].0, boxes[0].1) {
-        assert!(
-            (inset - cover_bleed).abs() < 0.01,
-            "cover TrimBox inset {inset} pt, expected {cover_bleed} pt"
-        );
-    }
+    assert_trim_inset(boxes[0].0, boxes[0].1, cover_bleed, "cover");
     for (page, (media, trim)) in boxes.iter().enumerate().skip(1) {
-        for inset in trim_inset_pt(*media, *trim) {
-            assert!(
-                (inset - inner_bleed).abs() < 0.01,
-                "page {page} TrimBox inset {inset} pt, expected {inner_bleed} pt"
-            );
-        }
+        assert_trim_inset(*media, *trim, inner_bleed, &format!("page {page}"));
+    }
+
+    Ok(())
+}
+
+#[test]
+fn release_with_separate_pdf_writes_cover_and_inner_pages_separately() -> Result<()> {
+    common::init_tests();
+    let temp_dir = TempDir::new()?;
+    let (project_root, result) = release_with_cover(&temp_dir, true)?;
+
+    assert_eq!(result.pdf_path, project_root.join("testbuild_final.pdf"));
+    let cover_pdf = result
+        .cover_pdf_path
+        .clone()
+        .expect("release with separate_pdf must return a cover PDF");
+    assert_eq!(cover_pdf, project_root.join("testbuild_final_cover.pdf"));
+    assert!(result.pdf_path.exists() && cover_pdf.exists());
+
+    let cover_boxes = media_and_trim_boxes(&cover_pdf)?;
+    let inner_boxes = media_and_trim_boxes(&result.pdf_path)?;
+    // The appendix is inactive by default, so the PDF pages are the layout pages.
+    let layout_len = read_state_yaml(&project_root.join("testbuild.yaml"))?
+        .layout
+        .len();
+    assert_eq!(
+        cover_boxes.len(),
+        1,
+        "cover PDF must contain only the cover"
+    );
+    assert_eq!(cover_boxes.len() + inner_boxes.len(), layout_len);
+
+    let (cover_bleed, inner_bleed) = (10.0 * MM_TO_PT, 3.0 * MM_TO_PT);
+    assert_trim_inset(cover_boxes[0].0, cover_boxes[0].1, cover_bleed, "cover");
+    for (page, (media, trim)) in inner_boxes.iter().enumerate() {
+        assert_trim_inset(*media, *trim, inner_bleed, &format!("inner page {page}"));
     }
 
     Ok(())
