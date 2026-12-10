@@ -422,7 +422,7 @@ Show resolved configuration with defaults
 
 Set a config value using dot-notation (e.g. `book.dpi 300`)
 
-Supported keys mirror the YAML config hierarchy. Types are auto-detected: true/false → bool, integers → int, decimals → float, else string.
+Supported keys mirror the YAML config hierarchy. Types are auto-detected: true/false → bool, integers → int, decimals → float, null/~ → unset, else string. A number or bool is stored as a string if the field expects text (e.g. `book.title 2024`).
 
 **Usage:** `fotobuch config set <KEY> <VALUE>`
 

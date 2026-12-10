@@ -77,7 +77,8 @@ fn set_config_key(s: &mut WriteConfigState, key: &str, value: &str) -> Result<St
 
     let typed = parse_yaml_value(value);
     let new_config = match apply_value(&config_value, &parts, typed.clone()) {
-        Err(e) if !typed.is_string() => {
+        // `null` means "unset", never the text "null"
+        Err(e) if !typed.is_string() && !typed.is_null() => {
             apply_value(&config_value, &parts, Value::String(value.to_string())).map_err(|_| e)
         }
         other => other,
@@ -85,9 +86,11 @@ fn set_config_key(s: &mut WriteConfigState, key: &str, value: &str) -> Result<St
     .map_err(|e| anyhow!("Cannot set '{key}' to '{value}': {e}"))?;
 
     // serde silently drops unknown fields — reject keys that did not survive.
+    // A `null` optional field is skipped as well, so check those separately.
     let round_trip = serde_yaml::to_value(&new_config)
         .map_err(|e| anyhow!("Failed to serialize config: {e}"))?;
-    if lookup(&round_trip, &parts).is_none() {
+    let survived = lookup(&round_trip, &parts).is_some();
+    if !survived && !(typed.is_null() && is_known_key(&config_value, &parts)) {
         return Err(anyhow!("Unknown config key: '{key}'"));
     }
 
@@ -110,6 +113,20 @@ fn apply_value(root: &Value, parts: &[&str], new: Value) -> Result<ProjectConfig
         .ok_or_else(|| anyhow!("parent is not a mapping"))?
         .insert(Value::String(last[0].to_string()), new);
     Ok(serde_yaml::from_value(root)?)
+}
+
+/// Whether the dot-path `parts` names a config field: it is present in
+/// `root`, or it is an unset optional field that survives a round trip once
+/// it holds a value.
+fn is_known_key(root: &Value, parts: &[&str]) -> bool {
+    lookup(root, parts).is_some()
+        || [Value::String(String::new()), Value::Number(0.into())]
+            .into_iter()
+            .any(|probe| {
+                apply_value(root, parts, probe)
+                    .and_then(|c| Ok(serde_yaml::to_value(&c)?))
+                    .is_ok_and(|v| lookup(&v, parts).is_some())
+            })
 }
 
 /// Follow the dot-path `parts` in `root`.
@@ -246,6 +263,59 @@ mod tests {
             Some("Sommer 2024")
         );
         mgr.finish("noop").unwrap();
+    }
+
+    #[test]
+    fn test_reset_unset_spine_text_to_null() {
+        let (_tmp, root) = open_tmp();
+        let res = config_set(&root, "book.cover.spine_text", "null").unwrap();
+        assert_eq!(res.result.old_value, "null");
+
+        let mgr = StateManager::open(&root).unwrap();
+        assert_eq!(mgr.state.config.book.cover.spine_text, None);
+        mgr.finish("noop").unwrap();
+    }
+
+    #[test]
+    fn test_reset_spine_text_to_null() {
+        let (_tmp, root) = open_tmp();
+        config_set(&root, "book.cover.spine_text", "Urlaub").unwrap();
+        let res = config_set(&root, "book.cover.spine_text", "null").unwrap();
+        assert_eq!(res.result.old_value, "Urlaub");
+
+        let mgr = StateManager::open(&root).unwrap();
+        assert_eq!(mgr.state.config.book.cover.spine_text, None);
+        mgr.finish("noop").unwrap();
+    }
+
+    #[test]
+    fn test_null_on_required_field_errors() {
+        let (_tmp, root) = open_tmp();
+        let err = config_set(&root, "book.title", "null").unwrap_err();
+        assert!(err.to_string().contains("Cannot set"));
+    }
+
+    #[test]
+    fn test_set_and_reset_solver_timeout() {
+        let (_tmp, root) = open_tmp();
+        let res = config_set(&root, "page_layout_solver.timeout_ms", "5000").unwrap();
+        assert_eq!(res.result.old_value, "null");
+        let mgr = StateManager::open(&root).unwrap();
+        assert_eq!(mgr.state.config.page_layout_solver.timeout_ms, Some(5000));
+        mgr.finish("noop").unwrap();
+
+        let res = config_set(&root, "page_layout_solver.timeout_ms", "null").unwrap();
+        assert_eq!(res.result.old_value, "5000");
+        let mgr = StateManager::open(&root).unwrap();
+        assert_eq!(mgr.state.config.page_layout_solver.timeout_ms, None);
+        mgr.finish("noop").unwrap();
+    }
+
+    #[test]
+    fn test_unknown_key_set_to_null_errors() {
+        let (_tmp, root) = open_tmp();
+        let err = config_set(&root, "book.cover.spine_txt", "null").unwrap_err();
+        assert!(err.to_string().contains("Unknown config key"));
     }
 
     #[test]
