@@ -18,7 +18,11 @@ const COVER_BLEED_MM: f64 = 3.0;
 /// Creates a cover project with 20 empty inner pages and returns the
 /// (horizontal, vertical) offset in mm of the spine text centre from the
 /// canvas centre.
-fn spine_text_offset_mm(spine_grow: Option<f64>, spine_mm: Option<f64>) -> Result<(f64, f64)> {
+fn spine_text_offset_mm(
+    spine_grow: Option<f64>,
+    spine_mm: Option<f64>,
+    cover_margin_mm: f64,
+) -> Result<(f64, f64)> {
     let tmp = TempDir::new()?;
     let config = NewConfig {
         name: "spinebook".to_string(),
@@ -39,6 +43,7 @@ fn spine_text_offset_mm(spine_grow: Option<f64>, spine_mm: Option<f64>) -> Resul
 
     let mut mgr = StateManager::open(&root)?;
     mgr.state.config.book.cover.spine_text = Some("SPINE".to_string());
+    mgr.state.config.book.cover.margin_mm = cover_margin_mm;
     mgr.state.config.preview.show_borders = false;
     mgr.state.config.preview.show_preview_watermark = false;
     // cover + 20 empty inner pages
@@ -80,7 +85,7 @@ fn spine_text_offset_mm(spine_grow: Option<f64>, spine_mm: Option<f64>) -> Resul
 #[test]
 fn spine_text_is_centred_in_auto_spine_mode() -> Result<()> {
     // 20 inner pages × 10 mm / 10 pages = 20 mm spine, canvas = 400 + 20 mm
-    let (offset, _) = spine_text_offset_mm(Some(10.0), None)?;
+    let (offset, _) = spine_text_offset_mm(Some(10.0), None, 0.0)?;
     assert!(
         offset.abs() < 1.0,
         "spine text is {offset:.2} mm off the spine centre"
@@ -91,7 +96,7 @@ fn spine_text_is_centred_in_auto_spine_mode() -> Result<()> {
 #[test]
 fn spine_text_is_centred_in_fixed_spine_mode() -> Result<()> {
     // fixed: canvas width already includes the spine
-    let (offset, _) = spine_text_offset_mm(None, Some(20.0))?;
+    let (offset, _) = spine_text_offset_mm(None, Some(20.0), 0.0)?;
     assert!(
         offset.abs() < 1.0,
         "spine text is {offset:.2} mm off the spine centre"
@@ -101,10 +106,25 @@ fn spine_text_is_centred_in_fixed_spine_mode() -> Result<()> {
 
 #[test]
 fn spine_text_is_centred_along_the_spine() -> Result<()> {
-    let (_, offset) = spine_text_offset_mm(Some(10.0), None)?;
+    let (_, offset) = spine_text_offset_mm(Some(10.0), None, 0.0)?;
     assert!(
         offset.abs() < 1.0,
         "spine text is {offset:.2} mm off the vertical cover centre"
+    );
+    Ok(())
+}
+
+#[test]
+fn spine_text_is_centred_with_cover_margin() -> Result<()> {
+    // the page margin must not shift the spine text off the spine
+    let (dx, dy) = spine_text_offset_mm(Some(10.0), None, 10.0)?;
+    assert!(
+        dx.abs() < 1.0,
+        "spine text is {dx:.2} mm off the spine centre"
+    );
+    assert!(
+        dy.abs() < 1.0,
+        "spine text is {dy:.2} mm off the vertical cover centre"
     );
     Ok(())
 }
