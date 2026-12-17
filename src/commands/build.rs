@@ -43,8 +43,11 @@ pub struct BuildConfig {
 /// Result of build command
 #[derive(Debug)]
 pub struct BuildResult {
-    /// Path to generated PDF
+    /// Path to generated PDF (only the inner pages when `cover_pdf_path` is set)
     pub pdf_path: PathBuf,
+    /// Path to the separate cover PDF of a release build with
+    /// `book.cover.separate_pdf`, otherwise `None`
+    pub cover_pdf_path: Option<PathBuf>,
     /// Pages that were rebuilt (0-based array indices into layout[])
     pub pages_rebuilt: Vec<usize>,
     /// Number of images processed in cache

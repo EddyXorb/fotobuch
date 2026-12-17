@@ -71,6 +71,7 @@ setting `active: true` and providing dimensions.
 | `margin_mm`               | `0.0`      | Same behavior as for inner pages                                                                                                                                                                            |
 | `gap_mm`                  | `5.0`      | Same behavior as for inner pages                                                                                                                                                                            |
 | `bleed_threshold_mm`      | `3.0`      | Same behavior as for inner pages                                                                                                                                                                            |
+| `separate_pdf`            | `false`    | Release build only: with an active cover, write the cover to `{name}_final_cover.pdf` and the inner pages to `{name}_final.pdf` instead of one PDF. No effect without an active cover.                      |
 
 #### Cover modes
 

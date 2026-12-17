@@ -115,6 +115,11 @@ pub struct CoverConfig {
     pub gap_mm: f64,
     #[serde(default)]
     pub bleed_threshold_mm: f64,
+    /// Release builds write the cover to `{name}_final_cover.pdf` and only the
+    /// inner pages to `{name}_final.pdf` (e.g. for CEWE). Has no effect while
+    /// the cover is inactive or on preview builds. Default: false.
+    #[serde(default)]
+    pub separate_pdf: bool,
 }
 
 fn default_spine_clearance_mm() -> f64 {
@@ -135,6 +140,7 @@ impl Default for CoverConfig {
             margin_mm: 0.0,
             gap_mm: 5.0,
             bleed_threshold_mm: 3.0,
+            separate_pdf: false,
         }
     }
 }
@@ -189,6 +195,16 @@ mod tests {
     #[test]
     fn cover_mode_default_matches_cover_config_default() {
         assert_eq!(CoverMode::default(), CoverConfig::default().mode);
+    }
+
+    #[test]
+    fn separate_pdf_defaults_to_false_when_missing() {
+        let yaml = "active: true\nspine_mode: fixed\nspine_width_mm: 10.0\n";
+        let c: CoverConfig = serde_yaml::from_str(yaml).unwrap();
+        assert!(!c.separate_pdf);
+        let c: CoverConfig = serde_yaml::from_str(&format!("{yaml}separate_pdf: true\n")).unwrap();
+        assert!(c.separate_pdf);
+        assert!(!CoverConfig::default().separate_pdf);
     }
 
     #[test]
