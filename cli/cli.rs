@@ -386,7 +386,8 @@ pub enum ConfigCommands {
     /// Set a config value using dot-notation (e.g. `book.dpi 300`)
     ///
     /// Supported keys mirror the YAML config hierarchy.
-    /// Types are auto-detected: true/false → bool, integers → int, decimals → float, else string.
+    /// Types are auto-detected: true/false → bool, integers → int, decimals → float, null/~ → unset, else string.
+    /// A number or bool is stored as a string if the field expects text (e.g. `book.title 2024`).
     Set {
         /// Dot-notation key, e.g. "book.dpi" or "book.cover.active"
         key: String,
