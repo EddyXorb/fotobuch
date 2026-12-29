@@ -115,9 +115,7 @@ pub struct CoverConfig {
     pub gap_mm: f64,
     #[serde(default)]
     pub bleed_threshold_mm: f64,
-    /// Release builds write the cover to `{name}_final_cover.pdf` and only the
-    /// inner pages to `{name}_final.pdf` (e.g. for CEWE). Has no effect while
-    /// the cover is inactive or on preview builds. Default: false.
+    /// Outputs two PDFs instead of one when releasing: one for the cover, one for the inner pages.
     #[serde(default)]
     pub separate_pdf: bool,
 }
