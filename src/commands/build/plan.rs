@@ -97,12 +97,11 @@ impl BuildPlan {
         let effective_skip = matches!(self, BuildPlan::Release { .. })
             .then_some(false)
             .unwrap_or(skip_pdf);
-        let pdfs = render_pdf(&ctx, determine_pdf_target(&self), effective_skip)?;
+        let pdf_path = render_pdf(&ctx, determine_pdf_target(&self), effective_skip)?;
 
         Ok(CommandOutput {
             result: BuildResult {
-                pdf_path: pdfs.pdf_path,
-                cover_pdf_path: pdfs.cover_pdf_path,
+                pdf_path,
                 pages_rebuilt: changed_pages.clone(),
                 images_processed: cache.images_processed,
                 dpi_warnings: cache.dpi_warnings,

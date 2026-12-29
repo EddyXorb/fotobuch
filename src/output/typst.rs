@@ -84,28 +84,18 @@ pub fn compile_preview(
     Ok(output)
 }
 
-/// Written PDF files of a build.
-#[derive(Debug)]
-pub struct PdfOutput {
-    /// The whole book, or only the inner pages when the cover is written
-    /// separately.
-    pub pdf_path: PathBuf,
-    /// `{name}_final_cover.pdf` of a release build when `book.cover.separate_pdf`
-    /// is set and the cover is active, otherwise `None`.
-    pub cover_pdf_path: Option<PathBuf>,
-}
-
 /// Compiles the final PDF with bleed and sets TrimBox/BleedBox in the output PDF.
 ///
 /// Generates `final.typ` from `{name}.typ` with `is_final = true`.
 /// Template: `{project_root}/final.typ` → Output: `{project_root}/{name}_final.pdf`.
 /// With an active cover and `book.cover.separate_pdf`, the cover (page 0) goes
 /// to `{name}_final_cover.pdf` and `{name}_final.pdf` holds only the inner pages.
+/// Returns the path of `{name}_final.pdf` in both cases.
 pub fn compile_final(
     project_root: &Path,
     project_name: &str,
     book: &BookConfig,
-) -> Result<PdfOutput> {
+) -> Result<PathBuf> {
     let source_template = project_root.join(format!("{project_name}.typ"));
     let final_template = project_root.join("final.typ");
     let output = project_root.join(format!("{}_final.pdf", project_name));
@@ -118,10 +108,7 @@ pub fn compile_final(
         let pdf_bytes = export_pdf(&document, &typst_pdf::PdfOptions::default())?;
         write_pdf(&output, &add_pdf_boxes(&pdf_bytes, book, 0)?)?;
         remove_stale_pdf(&cover_output)?;
-        return Ok(PdfOutput {
-            pdf_path: output,
-            cover_pdf_path: None,
-        });
+        return Ok(output);
     }
 
     anyhow::ensure!(
@@ -130,10 +117,7 @@ pub fn compile_final(
     );
     write_pdf_pages(&document, book, 0, Some(0), &cover_output)?;
     write_pdf_pages(&document, book, 1, None, &output)?;
-    Ok(PdfOutput {
-        pdf_path: output,
-        cover_pdf_path: Some(cover_output),
-    })
+    Ok(output)
 }
 
 /// Exports the document pages `first..=last` (0-based, `last = None`: to the
@@ -310,7 +294,7 @@ mod tests {
         let result = compile_final(temp.path(), "mybook", &uniform_book(0.0));
 
         assert!(result.is_ok(), "compile_final failed: {:?}", result.err());
-        let pdf_path = result.unwrap().pdf_path;
+        let pdf_path = result.unwrap();
         assert_eq!(pdf_path, temp.path().join("mybook_final.pdf"));
         assert!(pdf_path.exists());
 
@@ -452,11 +436,7 @@ mod tests {
     const INNER_MM: (f64, f64) = (293.0, 296.0);
 
     /// Writes `mybook.typ` with the given page sizes and runs [`compile_final`].
-    fn compile_final_pages(
-        temp: &TempDir,
-        sizes_mm: &[(f64, f64)],
-        book: &BookConfig,
-    ) -> PdfOutput {
+    fn compile_final_pages(temp: &TempDir, sizes_mm: &[(f64, f64)], book: &BookConfig) -> PathBuf {
         let src = format!("#let is_final = false\n{}", pages_src(sizes_mm));
         fs::write(temp.path().join("mybook.typ"), src).unwrap();
         compile_final(temp.path(), "mybook", book).unwrap()
@@ -467,11 +447,10 @@ mod tests {
         let temp = TempDir::new().unwrap();
         let mut book = cewe_book(true);
         book.cover.separate_pdf = true;
-        let result = compile_final_pages(&temp, &[COVER_MM, INNER_MM, INNER_MM, INNER_MM], &book);
+        let pdf_path = compile_final_pages(&temp, &[COVER_MM, INNER_MM, INNER_MM, INNER_MM], &book);
 
         let cover_path = temp.path().join("mybook_final_cover.pdf");
-        assert_eq!(result.pdf_path, temp.path().join("mybook_final.pdf"));
-        assert_eq!(result.cover_pdf_path.as_ref(), Some(&cover_path));
+        assert_eq!(pdf_path, temp.path().join("mybook_final.pdf"));
         assert!(cover_path.exists(), "cover PDF must be written");
 
         let cover = Document::load(&cover_path).unwrap();
@@ -482,7 +461,7 @@ mod tests {
             [3.0, 3.0, 497.0, 303.0],
         );
 
-        let inner = Document::load(&result.pdf_path).unwrap();
+        let inner = Document::load(&pdf_path).unwrap();
         let inner_ids = page_ids(&inner);
         assert_eq!(inner_ids.len(), 3, "inner PDF must not contain the cover");
         // Document pages 1, 2, 3: right-, left-, right-hand page.
@@ -501,12 +480,11 @@ mod tests {
         let temp = TempDir::new().unwrap();
         let mut book = cewe_book(false);
         book.cover.separate_pdf = true;
-        let result = compile_final_pages(&temp, &[INNER_MM; 3], &book);
+        let pdf_path = compile_final_pages(&temp, &[INNER_MM; 3], &book);
 
-        assert_eq!(result.pdf_path, temp.path().join("mybook_final.pdf"));
-        assert_eq!(result.cover_pdf_path, None);
+        assert_eq!(pdf_path, temp.path().join("mybook_final.pdf"));
         assert!(!temp.path().join("mybook_final_cover.pdf").exists());
-        let doc = Document::load(&result.pdf_path).unwrap();
+        let doc = Document::load(&pdf_path).unwrap();
         assert_eq!(page_ids(&doc).len(), 3);
     }
 
@@ -516,9 +494,8 @@ mod tests {
         let stale_cover = temp.path().join("mybook_final_cover.pdf");
         fs::write(&stale_cover, "stale").unwrap();
 
-        let result = compile_final_pages(&temp, &[COVER_MM, INNER_MM], &cewe_book(true));
+        compile_final_pages(&temp, &[COVER_MM, INNER_MM], &cewe_book(true));
 
-        assert_eq!(result.cover_pdf_path, None);
         assert!(!stale_cover.exists(), "stale cover PDF must be removed");
     }
 

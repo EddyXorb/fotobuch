@@ -2,7 +2,7 @@ use anyhow::Result;
 use std::path::PathBuf;
 
 use crate::models::BookConfig;
-use crate::output::typst::{self, PdfOutput};
+use crate::output::typst;
 use crate::state_manager::StateManager;
 
 /// Data captured from `StateManager` before it is consumed by `finish`/`finish_always`.
@@ -28,24 +28,15 @@ pub enum PdfTarget {
 }
 
 /// Renders the PDF or returns only the output path when `skip_pdf` is true.
-pub fn render_pdf(ctx: &RenderContext, target: PdfTarget, skip_pdf: bool) -> Result<PdfOutput> {
+pub fn render_pdf(ctx: &RenderContext, target: PdfTarget, skip_pdf: bool) -> Result<PathBuf> {
     let root = &ctx.project_root;
     let name = &ctx.project_name;
     let book = &ctx.book;
     if skip_pdf {
-        return Ok(PdfOutput {
-            pdf_path: root.join(format!("{name}.pdf")),
-            cover_pdf_path: None,
-        });
+        return Ok(root.join(format!("{name}.pdf")));
     }
     match target {
-        PdfTarget::Preview => {
-            let path = typst::compile_preview(root, name, book)?;
-            Ok(PdfOutput {
-                pdf_path: path,
-                cover_pdf_path: None,
-            })
-        }
+        PdfTarget::Preview => typst::compile_preview(root, name, book),
         PdfTarget::Final => typst::compile_final(root, name, book),
     }
 }

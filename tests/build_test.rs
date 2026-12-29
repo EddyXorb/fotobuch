@@ -984,9 +984,9 @@ fn assert_trim_inset(media: [f32; 4], trim: [f32; 4], expected_pt: f32, what: &s
 fn release_pdf_uses_cover_bleed_for_cover_trim_box() -> Result<()> {
     common::init_tests();
     let temp_dir = TempDir::new()?;
-    let (_, result) = release_with_cover(&temp_dir, false)?;
+    let (project_root, result) = release_with_cover(&temp_dir, false)?;
 
-    assert_eq!(result.cover_pdf_path, None);
+    assert!(!project_root.join("testbuild_final_cover.pdf").exists());
     let boxes = media_and_trim_boxes(&result.pdf_path)?;
     assert!(
         boxes.len() >= 2,
@@ -1009,11 +1009,7 @@ fn release_with_separate_pdf_writes_cover_and_inner_pages_separately() -> Result
     let (project_root, result) = release_with_cover(&temp_dir, true)?;
 
     assert_eq!(result.pdf_path, project_root.join("testbuild_final.pdf"));
-    let cover_pdf = result
-        .cover_pdf_path
-        .clone()
-        .expect("release with separate_pdf must return a cover PDF");
-    assert_eq!(cover_pdf, project_root.join("testbuild_final_cover.pdf"));
+    let cover_pdf = project_root.join("testbuild_final_cover.pdf");
     assert!(result.pdf_path.exists() && cover_pdf.exists());
 
     let cover_boxes = media_and_trim_boxes(&cover_pdf)?;
