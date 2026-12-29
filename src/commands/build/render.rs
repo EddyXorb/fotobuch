@@ -1,6 +1,5 @@
 use anyhow::Result;
 use std::path::PathBuf;
-use tracing::info;
 
 use crate::models::BookConfig;
 use crate::output::typst::{self, PdfOutput};
@@ -42,19 +41,11 @@ pub fn render_pdf(ctx: &RenderContext, target: PdfTarget, skip_pdf: bool) -> Res
     match target {
         PdfTarget::Preview => {
             let path = typst::compile_preview(root, name, book)?;
-            info!("PDF updated: {}", path.display());
             Ok(PdfOutput {
                 pdf_path: path,
                 cover_pdf_path: None,
             })
         }
-        PdfTarget::Final => {
-            let pdfs = typst::compile_final(root, name, book)?;
-            info!("Final PDF generated: {}", pdfs.pdf_path.display());
-            if let Some(cover) = &pdfs.cover_pdf_path {
-                info!("Final cover PDF generated: {}", cover.display());
-            }
-            Ok(pdfs)
-        }
+        PdfTarget::Final => typst::compile_final(root, name, book),
     }
 }

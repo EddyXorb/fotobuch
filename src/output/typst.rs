@@ -4,6 +4,7 @@ use anyhow::{Context, Result};
 use std::fs;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
+use tracing::info;
 use typst::layout::PageRanges;
 
 use crate::models::BookConfig;
@@ -160,7 +161,9 @@ fn write_pdf_pages(
 
 fn write_pdf(output: &Path, pdf_bytes: &[u8]) -> Result<()> {
     fs::write(output, pdf_bytes)
-        .with_context(|| format!("Failed to write PDF: {}", output.display()))
+        .with_context(|| format!("Failed to write PDF: {}", output.display()))?;
+    info!("PDF written: {}", output.display());
+    Ok(())
 }
 
 /// Removes a PDF left over from an earlier build, e.g. the cover PDF after
