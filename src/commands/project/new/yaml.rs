@@ -64,6 +64,7 @@ pub fn generate_default_state(config: &NewConfig) -> ProjectState {
             margin_mm: 0.0,
             gap_mm: 5.0,
             bleed_threshold_mm: 3.0,
+            separate_pdf: false,
         }
     } else {
         CoverConfig::default()

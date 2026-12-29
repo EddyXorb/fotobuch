@@ -20,9 +20,9 @@ config:
       margin_mm: 0.0
       gap_mm: 5.0
       bleed_threshold_mm: 3.0
+      separate_pdf: false          # optional; true + active → Release schreibt Cover als {name}_final_cover.pdf und Innenseiten als {name}_final.pdf
   # ga: defaulted
   # preview: defaulted
-  #   cover_separate_pdf: false    # TODO: Cover als eigenes PDF ausgeben (noch nicht implementiert)
 
 photos:
   - group: "2024-01-15_Urlaub"
@@ -210,7 +210,3 @@ Der Solver darf eine Cover-Seite **nur als Einzelseite** berechnen (`page_layout
 3. Danach folgen `layout[1..]` als normale Innenseiten
 4. Im Preview wird das Cover als erste Seite angezeigt
 5. Bleed gilt auch für das Cover, keine Margins
-
-### Geplant (noch nicht implementiert)
-
-- `config.preview.cover_separate_pdf: true` — gibt das Cover als eigenes PDF aus, getrennt vom Innenteil

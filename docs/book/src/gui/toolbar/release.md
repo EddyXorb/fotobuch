@@ -9,3 +9,5 @@ While you are working, fotobuch shows quick preview renders at screen resolution
 ## Where the PDF is saved
 
 The PDF is saved inside your project folder as `{project-name}_final.pdf`. After the export finishes, the file opens automatically with your system's default PDF viewer.
+
+With `cover.separate_pdf: true` in the [configuration](../../general/configuration.md), the cover is saved separately as `{project-name}_final_cover.pdf` and `{project-name}_final.pdf` holds only the inner pages. Only `{project-name}_final.pdf` opens automatically; open the cover PDF from the project folder.

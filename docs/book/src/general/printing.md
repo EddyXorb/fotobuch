@@ -10,7 +10,8 @@ Before uploading your PDF, verify these things:
   - CLI: `fotobuch build release`
 - Check the output for **DPI warnings** (photos that are too small for their
   slot will be listed)
-- Open the final PDF (`{name}_final.pdf`) and spot-check a few pages
+- Open the final PDF (`{name}_final.pdf`, plus `{name}_final_cover.pdf` with
+  `cover.separate_pdf: true`) and spot-check a few pages
 
 ## Bleed Settings
 
@@ -53,20 +54,13 @@ I printed 7 photo books using *fotobuch* and I am quite happy with the results.
 CEWE prints inner pages as facing pages without bleed at the spine and expects
 the cover and the inner pages as two separate PDFs.
 
-1. Enable the cover (`cover.active: true`) and set
+1. Enable the cover (`cover.active: true`, `cover.separate_pdf: true`) and set
    `page_arrangement: single-first-right`, `bleed_mm: 3` and `bleed_inside_mm: 0`.
    The number of inner pages, appendix pages included, must be 26, 30, 34, …
    (steps of 4).
-2. Run a release build.
-3. fotobuch writes the cover (page 0) and the inner pages into one PDF. Split it
-   after the cover, for example with [PdfCraft](https://github.com/storytold/pdfcraft)
-   (app: *Split*, or CLI; PdfCraft counts PDF pages from 1, so the cover is page 1):
-
-   ```sh
-   pdfcraft-cli split {name}_final.pdf --before 2 --out-dir cewe/
-   ```
-
-4. Upload both files on
+2. Run a release build. It writes the cover (page 0) to `{name}_final_cover.pdf`
+   and the inner pages to `{name}_final.pdf`.
+3. Upload both files on
    [CEWE's PDF upload page](https://www.cewe.ch/de/fotobuch/cewe-fotobuch-von-pdf-konfigurator.html).
 
 ### Other print services

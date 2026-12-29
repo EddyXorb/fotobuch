@@ -43,7 +43,7 @@ pub struct BuildConfig {
 /// Result of build command
 #[derive(Debug)]
 pub struct BuildResult {
-    /// Path to generated PDF
+    /// Path to generated PDF (only the inner pages with a separate cover PDF)
     pub pdf_path: PathBuf,
     /// Pages that were rebuilt (0-based array indices into layout[])
     pub pages_rebuilt: Vec<usize>,
