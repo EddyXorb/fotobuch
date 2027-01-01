@@ -139,7 +139,7 @@ lto = "fat"
 codegen-units = 1
 
 [dev-dependencies]
-approx = "0.5"
+approx = "0.7"
 assert_cmd = "2"
 egui_kittest = "0.37"
 predicates = "3"
